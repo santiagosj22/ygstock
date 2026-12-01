@@ -107,3 +107,21 @@ class ItemInventario(models.Model):
         if not self.costo_anterior or self.diferencia is None:
             return None
         return (self.diferencia / self.costo_anterior) * Decimal(100)
+
+
+class CotizacionProveedor(models.Model):
+    """Cotización guardada al pulsar Consultar otros proveedores."""
+
+    codigo = models.CharField(max_length=64, db_index=True)
+    proveedor = models.CharField(max_length=120)
+    condicion = models.CharField(max_length=40)
+    precio = models.DecimalField(max_digits=14, decimal_places=2)
+    orden = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["codigo", "orden", "id"]
+        verbose_name = "cotización de proveedor"
+        verbose_name_plural = "cotizaciones de proveedores"
+
+    def __str__(self):
+        return f"{self.codigo} · {self.proveedor}"

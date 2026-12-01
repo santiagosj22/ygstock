@@ -1,0 +1,30 @@
+{% load inventario_extras l10n %}
+{% if etiqueta %}<p class="etiqueta-proveedor">Otros proveedores</p>{% endif %}
+<ul class="proveedores" data-codigo="{{ item.codigo }}">
+  {% for oferta in item.proveedores %}
+    <li class="proveedor" data-precio="{{ oferta.precio|unlocalize }}">
+      <span class="proveedor-nombre">{{ oferta.proveedor }}</span>
+      <span class="proveedor-condicion">{{ oferta.condicion }}</span>
+      <span class="proveedor-precio">{{ oferta.precio|peso }}</span>
+      <span class="flecha flecha-{{ oferta.sentido }}" title="{% if oferta.sentido == 'sube' %}La difusión está por encima{% elif oferta.sentido == 'baja' %}La difusión está por debajo{% else %}Mismo precio que difusión{% endif %}">
+        <svg class="flecha-icono" viewBox="0 0 16 16" aria-hidden="true">
+          <path class="trazo trazo-sube" d="M8 13.2V2.8M3.2 7.2 8 2.8l4.8 4.4" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+          <path class="trazo trazo-baja" d="M8 2.8v10.4M3.2 8.8 8 13.2l4.8-4.4" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+          <path class="trazo trazo-igual" d="M3 5.6h10M3 10.4h10" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>
+        </svg>
+      </span>
+    </li>
+  {% empty %}
+    <li class="sin-proveedor">—</li>
+  {% endfor %}
+  {% if item.proveedores %}
+    <li class="proveedor-promedio" title="Promedio de la difusión menos el precio de cada proveedor">
+      <span>Diferencia Promedio</span>
+      <strong class="promedio-valor {% if item.promedio_proveedores > 0 %}promedio-sube{% elif item.promedio_proveedores < 0 %}promedio-baja{% else %}promedio-igual{% endif %}">{{ item.promedio_proveedores|delta }}</strong>
+    </li>
+    <li class="proveedor-sugerido" title="Promedio de las cotizaciones de la competencia">
+      <span>Sugerido</span>
+      <strong>{{ item.sugerido|peso }}</strong>
+    </li>
+  {% endif %}
+</ul>

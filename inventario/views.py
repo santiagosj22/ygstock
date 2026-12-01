@@ -11,10 +11,11 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 from openpyxl import Workbook
 
+from inventario.baratech import catalogo, con_flecha, cotizaciones, precio_sugerido, promedio_diferencia
 from inventario.carga import ErrorCarga, carga_siguiente, importar_excel, recalcular_variacion
-from inventario.models import CargaInventario, ItemInventario, PrecioReferencia, margen_actual
+from inventario.models import CargaInventario, CotizacionProveedor, ItemInventario, PrecioReferencia, margen_actual
 from inventario.referencias import FACTOR_DIFUSION, listar_referencias, precios_de, promedio
-from inventario.templatetags.inventario_extras import en_miles, peso
+from inventario.templatetags.inventario_extras import delta, en_miles, peso
 from inventario.seleccion import etiqueta_bodega, orden_bodega
 
 
@@ -35,6 +36,8 @@ def lista(request):
 
     paginador = Paginator(referencias, 30)
     pagina = paginador.get_page(request.GET.get("page"))
+    if carga:
+        _adjuntar_guardadas(pagina.object_list)
     parametros = request.GET.copy()
     parametros.pop("page", None)
 
@@ -65,6 +68,7 @@ def descargar(request):
         raise Http404("No hay inventario para descargar.")
 
     referencias = listar_referencias(carga, _filtros(request), margen_actual())
+    _adjuntar_guardadas(referencias)
     libro = Workbook()
     hoja = libro.active
     hoja.title = "Inventario"
@@ -79,6 +83,7 @@ def descargar(request):
             "RAM",
             "Almacenamiento",
             "Bodegas",
+            "Otros proveedores",
             "Existencia",
             "Costo",
             "Difusión",
@@ -105,6 +110,7 @@ def descargar(request):
                     f"{sede['etiqueta']} C{_entero(sede['existencia'])} P {sede['costo']}"
                     for sede in fila.bodegas
                 ),
+                _texto_proveedores(fila.proveedores, fila.difusion),
                 float(fila.existencia),
                 float(fila.costo),
                 float(fila.difusion),
@@ -235,6 +241,51 @@ def marcar_fila(request):
     ajuste.marcado = not ajuste.marcado
     ajuste.save(update_fields=["marcado"])
     return JsonResponse({"marcado": ajuste.marcado})
+
+
+@require_POST
+def consultar_proveedores(request):
+    destino = _destino(request.POST.get("siguiente"))
+    crudo = request.POST.get("carga") or ""
+    if crudo.isdigit():
+        carga = CargaInventario.objects.filter(pk=int(crudo)).first()
+    else:
+        carga = CargaInventario.objects.first()
+    if carga is None:
+        messages.error(request, "No hay inventario cargado.")
+        return redirect(destino)
+
+    referencias = listar_referencias(carga, {}, margen_actual())
+    filas, error = catalogo(forzar=True)
+    if error or not filas:
+        messages.error(request, error or "No se pudo consultar Baratech.")
+        return redirect(destino)
+
+    with transaction.atomic():
+        CotizacionProveedor.objects.filter(codigo__in=[fila.codigo for fila in referencias]).delete()
+        nuevas = []
+        con_cotizacion = 0
+        for referencia in referencias:
+            ofertas = cotizaciones(referencia, filas)
+            if not ofertas:
+                continue
+            con_cotizacion += 1
+            for orden, oferta in enumerate(ofertas):
+                nuevas.append(
+                    CotizacionProveedor(
+                        codigo=referencia.codigo,
+                        proveedor=oferta["proveedor"][:120],
+                        condicion=oferta["condicion"][:40],
+                        precio=oferta["precio"],
+                        orden=orden,
+                    )
+                )
+        CotizacionProveedor.objects.bulk_create(nuevas)
+    messages.success(
+        request,
+        f"Se cruzaron {con_cotizacion} productos con otros proveedores.",
+    )
+    return redirect(destino)
 
 
 @require_POST
@@ -419,6 +470,7 @@ def _respuesta_precios(costo, margen_operativo, porcentaje_minimo, porcentaje_ma
                 "renta": peso(datos["renta"]),
                 "margen": f"{datos['margen']}%",
             },
+            "cop": {"difusion": str(datos["difusion"])},
             "valor": {
                 "difusion": en_miles(datos["difusion"]),
                 "minimo": en_miles(datos["minimo"]),
@@ -428,6 +480,36 @@ def _respuesta_precios(costo, margen_operativo, porcentaje_minimo, porcentaje_ma
             },
         }
     )
+
+
+def _adjuntar_guardadas(referencias):
+    codigos = [referencia.codigo for referencia in referencias]
+    grupos = {}
+    for fila in CotizacionProveedor.objects.filter(codigo__in=codigos).order_by("orden", "id"):
+        grupos.setdefault(fila.codigo, []).append(fila)
+    for referencia in referencias:
+        referencia.proveedores = [
+            con_flecha(referencia.difusion, fila.proveedor, fila.condicion, fila.precio)
+            for fila in grupos.get(referencia.codigo, [])
+        ]
+        precios = [oferta["precio"] for oferta in referencia.proveedores]
+        referencia.promedio_proveedores = promedio_diferencia(referencia.difusion, precios)
+        referencia.sugerido = precio_sugerido(precios)
+
+
+def _texto_proveedores(ofertas, difusion):
+    precios = [oferta["precio"] for oferta in ofertas]
+    lineas = [
+        f"{oferta['proveedor']} · {oferta['condicion']} · {peso(oferta['precio'])} {oferta['simbolo']}"
+        for oferta in ofertas
+    ]
+    promedio = promedio_diferencia(difusion, precios)
+    if promedio is not None:
+        lineas.append(f"Diferencia promedio {delta(promedio)}")
+    sugerido = precio_sugerido(precios)
+    if sugerido is not None:
+        lineas.append(f"Sugerido {peso(sugerido)}")
+    return "\n".join(lineas)
 
 
 def _entero(valor):

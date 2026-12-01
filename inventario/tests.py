@@ -7,10 +7,13 @@ from django.test import TestCase
 from django.utils import timezone
 from openpyxl import Workbook, load_workbook
 
+from inventario.baratech import cotizaciones, precio_sugerido, promedio_diferencia, usar_catalogo
 from inventario.carga import depurar_cargas, importar_excel
 from inventario.models import ItemInventario, PrecioReferencia
 from inventario.parser import parse_descripcion
 from inventario.templatetags.inventario_extras import peso, punto_color
+
+usar_catalogo([])
 
 
 class ParserTests(TestCase):
@@ -370,11 +373,12 @@ class CargaTests(TestCase):
         libro = load_workbook(BytesIO(respuesta.content))
         filas = list(libro.active.iter_rows(values_only=True))
         self.assertEqual(filas[1][0], "0001")
-        self.assertEqual(filas[1][10], 325)
-        self.assertEqual(filas[1][11], 338.13)
-        self.assertEqual(filas[1][12], 6.5)
-        self.assertEqual(filas[1][13], 2)
-        self.assertEqual(filas[1][16], "Sí")
+        self.assertIsNone(filas[1][9])
+        self.assertEqual(filas[1][11], 325)
+        self.assertEqual(filas[1][12], 338.13)
+        self.assertEqual(filas[1][13], 6.5)
+        self.assertEqual(filas[1][14], 2)
+        self.assertEqual(filas[1][17], "Sí")
         self.assertEqual(len(filas), 2)
 
     def test_un_filtro_acepta_varias_opciones(self):
@@ -518,6 +522,109 @@ class CargaTests(TestCase):
         self.assertEqual(peso(Decimal("960938")), "$ 961")
         self.assertEqual(peso(Decimal("1332000")), "$ 1.332")
         self.assertEqual(peso(Decimal("2139592.08")), "$ 2.140")
+
+
+class BaratechTests(TestCase):
+    def tearDown(self):
+        usar_catalogo([])
+
+    def test_compara_cada_proveedor_con_la_difusion(self):
+        referencia = type(
+            "Referencia",
+            (),
+            {
+                "descripcion": "CELULAR APPLE IPHONE 15 PRO MAX 5G 8+256GB E-SIM NEGRO TITANIUM EXH",
+                "nombre": "iPhone 15 Pro Max",
+                "clase": "Exhibición",
+                "color": "Negro Titanio",
+                "difusion": Decimal("5000000"),
+                "almacenamiento": "256 GB",
+                "tipo_sim": "E-SIM",
+            },
+        )()
+        ofertas = cotizaciones(
+            referencia,
+            [
+                {
+                    "nombre": "iPhone 15 Pro Max 256GB e-SIM",
+                    "condicion": "grado_a",
+                    "ofertas": [
+                        {"proveedor": "Villegas", "precio": "4800000.00", "etiquetas": {"colores": ["negro"]}},
+                        {"proveedor": "Boom", "precio": "5200000.00", "etiquetas": {"colores": ["negro"]}},
+                        {"proveedor": "Igual", "precio": "5000000.00", "etiquetas": {"colores": ["negro"]}},
+                        {"proveedor": "Otro color", "precio": "1000000.00", "etiquetas": {"colores": ["blanco"]}},
+                    ],
+                },
+                {
+                    "nombre": "iPhone 15 Pro Max 256GB e-SIM",
+                    "condicion": "usado",
+                    "ofertas": [
+                        {"proveedor": "No entra", "precio": "3000000.00", "etiquetas": {"colores": ["negro"]}},
+                    ],
+                },
+            ],
+        )
+        self.assertEqual([oferta["proveedor"] for oferta in ofertas], ["Villegas", "Igual", "Boom"])
+        self.assertEqual([oferta["simbolo"] for oferta in ofertas], ["↑", "=", "↓"])
+        self.assertEqual(ofertas[0]["condicion"], "Grado A")
+        self.assertEqual(
+            promedio_diferencia(Decimal("1140000"), [Decimal("1080000"), Decimal("1150000"), Decimal("1180000")]),
+            Decimal("3333.33"),
+        )
+        self.assertEqual(
+            precio_sugerido([Decimal("1080000"), Decimal("1150000"), Decimal("1180000")]),
+            Decimal("1136666.67"),
+        )
+
+    def test_la_consulta_guarda_solo_el_grado_de_la_clase(self):
+        usar_catalogo(
+            [
+                {
+                    "nombre": "iPhone 15 128GB SIM-F",
+                    "condicion": "grado_a",
+                    "ofertas": [
+                        {"proveedor": "Villegas", "precio": "900.00", "etiquetas": {"colores": ["rosa"]}},
+                        {"proveedor": "Boom", "precio": "2000.00", "etiquetas": {"colores": ["rosa"]}},
+                    ],
+                },
+                {
+                    "nombre": "iPhone 15 128GB SIM-F",
+                    "condicion": "usado",
+                    "ofertas": [
+                        {"proveedor": "No entra", "precio": "100.00", "etiquetas": {"colores": ["rosa"]}},
+                    ],
+                },
+            ]
+        )
+        carga = importar_excel(
+            _excel(
+                [("0001", "iPhone 15", "CELULAR APPLE IPHONE 15 5G 6+128GB S-FIS ROSADO EXH", "CELULARES", "2-TIENDA CENTRO", 1000, 2)],
+                "2026-11-24 7:38 pm",
+                "informe.xlsx",
+            )
+        )
+        antes = self.client.get("/")
+        self.assertContains(antes, "Consultar otros proveedores")
+        self.assertNotContains(antes, "Villegas")
+        self.assertNotContains(antes, ">Variación<")
+        self.assertContains(antes, "existencia-bloque")
+        respuesta = self.client.post(
+            "/proveedores/",
+            {"carga": carga.pk, "siguiente": "/"},
+            follow=True,
+        )
+        html = respuesta.content.decode()
+        self.assertLess(html.index(">Bodegas<"), html.index(">Otros proveedores<"))
+        self.assertContains(respuesta, "Villegas")
+        self.assertContains(respuesta, "Boom")
+        self.assertContains(respuesta, "Grado A")
+        self.assertNotContains(respuesta, "No entra")
+        self.assertContains(respuesta, "flecha-sube")
+        self.assertContains(respuesta, "flecha-baja")
+        self.assertContains(respuesta, 'stroke-width="2.6"')
+        self.assertContains(respuesta, "Diferencia Promedio")
+        self.assertContains(respuesta, "Sugerido")
+        self.assertContains(respuesta, "−$ 1")
 
 
 def _excel(filas, fecha, nombre):
