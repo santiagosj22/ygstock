@@ -1,0 +1,89 @@
+{% extends "inventario/base.html" %}
+{% load inventario_extras %}
+
+{% block titulo %}Proveedores{% endblock %}
+
+{% block contenido %}
+  <header class="encabezado">
+    <div>
+      <p class="kicker">Baratech</p>
+      <h1>Proveedores</h1>
+      <p class="resumen">
+        {% if total %}
+          {{ total }} ofertas de {{ productos }} productos
+          {% if cuando %}· descargadas {{ cuando|date:"d/m/Y H:i" }}{% endif %}.
+          El cruce con el inventario usa esta tabla.
+        {% else %}
+          Aquí queda el listado que se descarga de Baratech. Después se cruza con el corte.
+        {% endif %}
+      </p>
+    </div>
+  </header>
+
+  <form class="busqueda" method="get">
+    <label class="campo campo-buscar">Buscar
+      <input type="search" name="q" value="{{ consulta }}" placeholder="Producto, proveedor o condición">
+    </label>
+    <div class="filtros-acciones">
+      <button class="boton" type="submit">Filtrar</button>
+      {% if consulta %}<a class="boton boton-secundario" href="{% url 'inventario:tabla_proveedores' %}">Limpiar</a>{% endif %}
+    </div>
+  </form>
+
+  {% if not pagina.object_list %}
+    <section class="vacio">
+      <h2>{% if consulta %}Sin resultados{% else %}Todavía no hay proveedores{% endif %}</h2>
+      <p>{% if consulta %}Prueba con otro texto.{% else %}En Inventario usa Consultar otros proveedores.{% endif %}</p>
+    </section>
+  {% else %}
+    <p class="conteo">{{ pagina.paginator.count }} ofertas</p>
+    <div class="tabla-wrap solo-escritorio">
+      <table class="tabla">
+        <thead>
+          <tr>
+            <th>Producto</th>
+            <th>Condición</th>
+            <th>Proveedor</th>
+            <th class="num">Precio</th>
+            <th>Colores</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for oferta in pagina %}
+            <tr>
+              <td>{{ oferta.nombre }}</td>
+              <td>{{ oferta.condicion_texto }}</td>
+              <td>{{ oferta.proveedor }}</td>
+              <td class="num">{{ oferta.precio|peso }}</td>
+              <td>{{ oferta.colores|default:"—" }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="tarjetas solo-movil">
+      {% for oferta in pagina %}
+        <article class="tarjeta">
+          <p class="familia">{{ oferta.condicion_texto }}</p>
+          <h2 class="nombre">{{ oferta.nombre }}</h2>
+          <dl class="tarjeta-datos">
+            <div><dt>Proveedor</dt><dd>{{ oferta.proveedor }}</dd></div>
+            <div><dt>Precio</dt><dd>{{ oferta.precio|peso }}</dd></div>
+            <div><dt>Colores</dt><dd>{{ oferta.colores|default:"—" }}</dd></div>
+          </dl>
+        </article>
+      {% endfor %}
+    </div>
+    {% if pagina.paginator.num_pages > 1 %}
+      <nav class="paginacion" aria-label="Páginas">
+        {% if pagina.has_previous %}
+          <a class="boton boton-secundario" href="?q={{ consulta|urlencode }}&page={{ pagina.previous_page_number }}">Anterior</a>
+        {% endif %}
+        <span>Página {{ pagina.number }} de {{ pagina.paginator.num_pages }}</span>
+        {% if pagina.has_next %}
+          <a class="boton boton-secundario" href="?q={{ consulta|urlencode }}&page={{ pagina.next_page_number }}">Siguiente</a>
+        {% endif %}
+      </nav>
+    {% endif %}
+  {% endif %}
+{% endblock %}

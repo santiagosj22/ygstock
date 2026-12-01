@@ -109,6 +109,36 @@ class ItemInventario(models.Model):
         return (self.diferencia / self.costo_anterior) * Decimal(100)
 
 
+class OfertaBaratech(models.Model):
+    """Oferta descargada de Baratech, antes de cruzarla con el inventario."""
+
+    nombre = models.CharField(max_length=400, db_index=True)
+    condicion = models.CharField(max_length=40, db_index=True)
+    proveedor = models.CharField(max_length=120, db_index=True)
+    precio = models.DecimalField(max_digits=14, decimal_places=2)
+    colores = models.CharField(max_length=200, blank=True)
+    descargada_en = models.DateTimeField()
+
+    class Meta:
+        ordering = ["nombre", "condicion", "proveedor", "id"]
+        verbose_name = "oferta de Baratech"
+        verbose_name_plural = "ofertas de Baratech"
+
+    def __str__(self):
+        return f"{self.nombre} · {self.proveedor}"
+
+    @property
+    def condicion_texto(self):
+        return {
+            "nuevo": "Nuevo",
+            "activo": "Activo",
+            "cpo": "CPO",
+            "grado_a_plus": "Grado A+",
+            "grado_a": "Grado A",
+            "usado": "Usado",
+        }.get(self.condicion, self.condicion)
+
+
 class CotizacionProveedor(models.Model):
     """Cotización guardada al pulsar Consultar otros proveedores."""
 

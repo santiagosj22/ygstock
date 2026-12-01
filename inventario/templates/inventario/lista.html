@@ -624,52 +624,39 @@
           consultarProveedores.disabled = true;
           if (spinner) spinner.hidden = false;
           if (texto) texto.textContent = "Iniciando sesión en Baratech…";
-          fetch(formulario.action, {
-            method: "POST",
-            body: datos,
-            headers: { "X-Progreso": "1" },
-          }).then(function (respuesta) {
-            if (!respuesta.ok || !respuesta.body) throw new Error("fallo");
-            return leerProgreso(respuesta, texto, destino);
-          }).catch(function () {
-            if (texto) texto.textContent = "La consulta falló. Intenta de nuevo.";
+          function fallar(mensaje) {
+            if (texto) texto.textContent = mensaje || "La consulta falló. Intenta de nuevo.";
             consultarProveedores.disabled = false;
             consultarProveedores.dataset.enviando = "";
             consultarProveedores.removeAttribute("aria-busy");
             consultarProveedores.classList.remove("cargando");
             if (spinner) spinner.hidden = true;
+          }
+          function enviar(accion, inicio) {
+            datos.set("accion", accion);
+            datos.set("inicio", String(inicio || 0));
+            return fetch(formulario.action, { method: "POST", body: datos }).then(function (respuesta) {
+              return respuesta.json().then(function (cuerpo) {
+                if (!respuesta.ok || !cuerpo.ok) throw new Error(cuerpo.error || "fallo");
+                return cuerpo;
+              });
+            });
+          }
+          function cruzar(inicio) {
+            return enviar("cruzar", inicio).then(function (cuerpo) {
+              if (texto) texto.textContent = "Cruzando el corte… " + cuerpo.siguiente + " de " + cuerpo.total;
+              if (!cuerpo.terminado) return cruzar(cuerpo.siguiente);
+              sessionStorage.setItem("avisoProveedores", "success\t" + (cuerpo.mensaje || "Cruce listo."));
+              window.location.assign(destino);
+            });
+          }
+          enviar("descargar", 0).then(function () {
+            if (texto) texto.textContent = "Proveedores guardados. Cruzando el corte…";
+            return cruzar(0);
+          }).catch(function (error) {
+            fallar(error && error.message && error.message !== "fallo" ? error.message : "La consulta falló. Intenta de nuevo.");
           });
         });
-      }
-      function leerProgreso(respuesta, texto, destino) {
-        const lector = respuesta.body.getReader();
-        const decodificador = new TextDecoder();
-        let pendiente = "";
-        function aplicar(linea) {
-          if (linea.startsWith("PASO ")) {
-            if (texto) texto.textContent = linea.slice(5);
-            return;
-          }
-          if (linea.startsWith("OK\t") || linea.startsWith("ERROR\t")) {
-            const partes = linea.split("\t");
-            sessionStorage.setItem("avisoProveedores", (partes[0] === "OK" ? "success" : "error") + "\t" + partes.slice(2).join("\t"));
-            window.location.assign(partes[1] || destino);
-          }
-        }
-        function seguir() {
-          return lector.read().then(function (parte) {
-            if (parte.done) {
-              if (pendiente) aplicar(pendiente);
-              return;
-            }
-            pendiente += decodificador.decode(parte.value, { stream: true });
-            const lineas = pendiente.split("\n");
-            pendiente = lineas.pop();
-            lineas.forEach(aplicar);
-            return seguir();
-          });
-        }
-        return seguir();
       }
     </script>
   {% endif %}

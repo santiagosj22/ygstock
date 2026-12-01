@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <title>{% block titulo %}Inventario{% endblock %} · YG Stock</title>
-  <link rel="stylesheet" href="{% static 'inventario/app.css' %}?v=27">
+  <link rel="stylesheet" href="{% static 'inventario/app.css' %}?v=28">
   {% block extra_css %}{% endblock %}
 </head>
 <body>
@@ -23,6 +23,10 @@
       <a class="{% if request.resolver_match.url_name == 'cargas' or request.resolver_match.url_name == 'cargar' %}activo{% endif %}" href="{% url 'inventario:cargas' %}">
         <svg class="icono" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.5 8 2l6 2.5L8 7 2 4.5ZM2 8l6 2.5L14 8M2 11.5 8 14l6-2.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
         Cargas
+      </a>
+      <a class="{% if request.resolver_match.url_name == 'tabla_proveedores' %}activo{% endif %}" href="{% url 'inventario:tabla_proveedores' %}">
+        <svg class="icono" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.2 6.2 8 3.2l5.8 3v6.2H2.2V6.2Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M6.2 12.4V8.2h3.6v4.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
+        Proveedores
       </a>
     </nav>
   </header>
@@ -46,6 +50,10 @@
     <a class="{% if request.resolver_match.url_name == 'cargas' or request.resolver_match.url_name == 'cargar' %}activo{% endif %}" href="{% url 'inventario:cargas' %}">
       <svg class="icono" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.5 8 2l6 2.5L8 7 2 4.5ZM2 8l6 2.5L14 8M2 11.5 8 14l6-2.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
       Cargas
+    </a>
+    <a class="{% if request.resolver_match.url_name == 'tabla_proveedores' %}activo{% endif %}" href="{% url 'inventario:tabla_proveedores' %}">
+      <svg class="icono" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.2 6.2 8 3.2l5.8 3v6.2H2.2V6.2Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M6.2 12.4V8.2h3.6v4.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
+      Proveedores
     </a>
   </nav>
   <script>

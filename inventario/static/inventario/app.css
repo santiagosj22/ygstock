@@ -205,6 +205,16 @@ nav a.activo:not(.boton) { background: #efeae2; }
   gap: 0.5rem;
 }
 
+.busqueda {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.busqueda .campo { flex: 1 1 16rem; }
+
 .boton {
   min-height: 44px;
   display: inline-flex;
