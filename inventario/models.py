@@ -32,6 +32,7 @@ class PrecioReferencia(models.Model):
     codigo = models.CharField(max_length=64, unique=True)
     margen = models.DecimalField(max_digits=6, decimal_places=2, null=True, blank=True)
     porcentaje_maximo = models.DecimalField(max_digits=6, decimal_places=2, null=True, blank=True)
+    marcado = models.BooleanField(default=False)
 
     class Meta:
         verbose_name = "precio de referencia"

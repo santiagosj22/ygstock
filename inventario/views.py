@@ -227,6 +227,34 @@ def aplicar_margen_vista(request):
 
 
 @require_POST
+def marcar_fila(request):
+    codigo = (request.POST.get("codigo") or "").strip()
+    if not ItemInventario.objects.filter(codigo=codigo).exists():
+        return JsonResponse({"error": "Ese código no está en el inventario."}, status=404)
+    ajuste, _ = PrecioReferencia.objects.get_or_create(codigo=codigo)
+    ajuste.marcado = not ajuste.marcado
+    ajuste.save(update_fields=["marcado"])
+    return JsonResponse({"marcado": ajuste.marcado})
+
+
+@require_POST
+def desmarcar_todo(request):
+    destino = _destino(request.POST.get("siguiente"))
+    crudo = request.POST.get("carga") or ""
+    if crudo.isdigit():
+        carga = CargaInventario.objects.filter(pk=int(crudo)).first()
+    else:
+        carga = CargaInventario.objects.first()
+    if carga is None:
+        messages.error(request, "No hay inventario cargado.")
+        return redirect(destino)
+    codigos = carga.items.values_list("codigo", flat=True).distinct()
+    cantidad = PrecioReferencia.objects.filter(codigo__in=codigos, marcado=True).update(marcado=False)
+    messages.success(request, f"Se desmarcaron {cantidad} productos.")
+    return redirect(destino)
+
+
+@require_POST
 def guardar_precio(request):
     codigo = (request.POST.get("codigo") or "").strip()
     campo = request.POST.get("campo") or ""
@@ -338,6 +366,7 @@ def _filtros_de(params):
         "ram": varios("ram"),
         "almacenamiento": varios("almacenamiento"),
         "variacion": varios("variacion"),
+        "marcado": varios("marcado"),
     }
 
 

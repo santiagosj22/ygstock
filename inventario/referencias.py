@@ -52,6 +52,7 @@ class Referencia:
         self.precio_maximo = precios["maximo"]
         self.renta = precios["renta"]
         self.difusion = precios["difusion"]
+        self.marcado = bool(ajuste and ajuste.marcado)
 
     def get_variacion_display(self):
         return dict(ItemInventario.Variacion.choices).get(self.variacion, self.variacion)
@@ -106,6 +107,12 @@ def listar_referencias(carga, filtros, margen):
     variaciones = _elegidos(filtros, "variacion")
     if variaciones:
         referencias = [fila for fila in referencias if fila.variacion in variaciones]
+    marcas = set(_elegidos(filtros, "marcado"))
+    if marcas and marcas != {"marcado", "sin_marcar"}:
+        if "marcado" in marcas:
+            referencias = [fila for fila in referencias if fila.marcado]
+        else:
+            referencias = [fila for fila in referencias if not fila.marcado]
     if set(variaciones) == {ItemInventario.Variacion.SUBIO}:
         referencias.sort(key=lambda fila: fila.diferencia or Decimal("0"), reverse=True)
     elif set(variaciones) == {ItemInventario.Variacion.BAJO}:

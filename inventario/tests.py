@@ -395,6 +395,31 @@ class CargaTests(TestCase):
         self.assertNotContains(respuesta, "0003")
         self.assertContains(respuesta, "multiple")
 
+    def test_marcar_pinta_la_fila_y_se_puede_filtrar(self):
+        importar_excel(
+            _excel(
+                [
+                    ("0001", "iPhone", "CELULAR APPLE IPHONE 15 5G 6+128GB S-FIS NEGRO EXH", "CELULARES", "4-MONTERREY", 320, 1),
+                    ("0002", "Otro", "CELULAR APPLE IPHONE 13 5G 4+128GB E-SIM AZUL NUEVO", "CELULARES", "4-MONTERREY", 100, 1),
+                ],
+                "2026-11-24 7:38 pm",
+                "informe.xlsx",
+            )
+        )
+        respuesta = self.client.post("/marcar/", {"codigo": "0001"})
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertTrue(respuesta.json()["marcado"])
+        pagina = self.client.get("/")
+        self.assertContains(pagina, 'class="marcada" data-fila="0001"')
+        self.assertContains(pagina, "Desmarcar")
+        self.assertContains(pagina, "Desmarcar todo")
+        ocultos = self.client.get("/?marcado=sin_marcar")
+        self.assertNotContains(ocultos, 'data-fila="0001"')
+        self.assertContains(ocultos, 'data-fila="0002"')
+        carga = ItemInventario.objects.get(codigo="0001").carga_id
+        self.client.post("/desmarcar/", {"carga": carga, "siguiente": "/"})
+        self.assertFalse(PrecioReferencia.objects.get(codigo="0001").marcado)
+
     def test_los_margenes_se_pueden_cambiar(self):
         importar_excel(
             _excel(

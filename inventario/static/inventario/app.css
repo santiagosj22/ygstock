@@ -383,6 +383,38 @@ nav a.activo:not(.boton) { background: #efeae2; }
   margin-bottom: 0.8rem;
 }
 
+.en-linea { display: contents; }
+
+.marca-celda {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.15rem;
+}
+
+.icono-marca {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--suave);
+  cursor: pointer;
+}
+
+.icono-marca:hover { background: #f3efe7; color: var(--tinta); }
+.icono-marca.activo { color: #3f6b32; background: #d7ebcc; }
+.icono-marca .icono-desmarcar { display: none; }
+.icono-marca.activo .icono-marcar { display: none; }
+.icono-marca.activo .icono-desmarcar { display: block; }
+
+.tabla tr.marcada td { background: #e7f3df; }
+.tarjeta.marcada { background: #e7f3df; border-color: #b7d7ae; }
+
 .boton-filtros { display: none; }
 
 .filtro-fondo {
