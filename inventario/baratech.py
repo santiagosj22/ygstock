@@ -120,6 +120,34 @@ def catalogo(forzar=False):
         return list(filas), ""
 
 
+def descarga_con_pasos():
+    """Avisa cada etapa y al final entrega el catálogo: ('datos', filas, error)."""
+
+    if _forzado is not None:
+        yield ("paso", "Descargando el catálogo…")
+        yield ("datos", list(_forzado), "")
+        return
+    yield ("paso", "Iniciando sesión en Baratech…")
+    try:
+        opener, device_id = _iniciar_sesion()
+    except Exception:
+        logger.warning("No se pudo iniciar sesión en Baratech.", exc_info=True)
+        yield ("datos", [], "No se pudo consultar Baratech.")
+        return
+    yield ("paso", "Descargando el catálogo…")
+    try:
+        filas = _bajar_listado(opener, device_id)
+    except Exception:
+        logger.warning("No se pudo descargar el listado de Baratech.", exc_info=True)
+        yield ("datos", [], "No se pudo consultar Baratech.")
+        return
+    with _candado:
+        _cache["filas"] = filas
+        _cache["error"] = ""
+        _cache["vence"] = time.monotonic() + CACHE_SEGUNDOS
+    yield ("datos", filas, "")
+
+
 def cotizaciones(referencia, filas):
     propia = clave(texto_referencia(referencia))
     condiciones = CONDICIONES_CLASE.get(getattr(referencia, "clase", "") or "")
@@ -331,13 +359,17 @@ def _decimal(valor):
         return None
 
 
-def _descargar():
+def _credenciales():
     email = os.environ.get("BARATECH_EMAIL", "").strip()
     password = os.environ.get("BARATECH_PASSWORD", "").strip()
     device_id = os.environ.get("BARATECH_DEVICE_ID", "").strip()
     if not email or not password or not device_id:
         raise RuntimeError("Faltan las credenciales de Baratech.")
+    return email, password, device_id
 
+
+def _iniciar_sesion():
+    email, password, device_id = _credenciales()
     jar = CookieJar()
     opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
     _abrir(
@@ -361,6 +393,10 @@ def _descargar():
         },
         referer="/login/",
     )
+    return opener, device_id
+
+
+def _bajar_listado(opener, device_id):
     cuerpo = _abrir(
         opener,
         "/api/tienda/listado-tabla",
@@ -371,6 +407,11 @@ def _descargar():
     if not isinstance(datos, list):
         raise RuntimeError("Baratech no devolvió el listado.")
     return datos
+
+
+def _descargar():
+    opener, device_id = _iniciar_sesion()
+    return _bajar_listado(opener, device_id)
 
 
 def _abrir(opener, ruta, device_id, metodo="GET", cuerpo=None, referer="/"):

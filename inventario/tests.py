@@ -9,7 +9,7 @@ from openpyxl import Workbook, load_workbook
 
 from inventario.baratech import cotizaciones, precio_sugerido, promedio_diferencia, usar_catalogo
 from inventario.carga import depurar_cargas, importar_excel
-from inventario.models import ItemInventario, PrecioReferencia
+from inventario.models import CotizacionProveedor, ItemInventario, PrecioReferencia
 from inventario.parser import parse_descripcion
 from inventario.templatetags.inventario_extras import peso, punto_color
 
@@ -605,14 +605,26 @@ class BaratechTests(TestCase):
         )
         antes = self.client.get("/")
         self.assertContains(antes, "Consultar otros proveedores")
+        self.assertContains(antes, 'id="consultar-proveedores"')
+        self.assertContains(antes, "spinner")
         self.assertNotContains(antes, "Villegas")
         self.assertNotContains(antes, ">Variación<")
         self.assertContains(antes, "existencia-bloque")
+        CotizacionProveedor.objects.create(
+            codigo="9999",
+            proveedor="Viejo",
+            condicion="Grado A",
+            precio=Decimal("1"),
+            orden=0,
+        )
         respuesta = self.client.post(
             "/proveedores/",
             {"carga": carga.pk, "siguiente": "/"},
             follow=True,
         )
+        self.assertContains(respuesta, "Se cruzó 1 producto del corte 24/11/2026 19:38.")
+        self.assertFalse(CotizacionProveedor.objects.filter(proveedor="Viejo").exists())
+        self.assertTrue(CotizacionProveedor.objects.filter(proveedor="Villegas", codigo="0001").exists())
         html = respuesta.content.decode()
         self.assertLess(html.index(">Bodegas<"), html.index(">Otros proveedores<"))
         self.assertContains(respuesta, "Villegas")
@@ -625,6 +637,24 @@ class BaratechTests(TestCase):
         self.assertContains(respuesta, "Diferencia Promedio")
         self.assertContains(respuesta, "Sugerido")
         self.assertContains(respuesta, "−$ 1")
+        CotizacionProveedor.objects.create(
+            codigo="9999",
+            proveedor="Viejo",
+            condicion="Grado A",
+            precio=Decimal("1"),
+            orden=0,
+        )
+        progreso = self.client.post(
+            "/proveedores/",
+            {"carga": carga.pk, "siguiente": "/"},
+            HTTP_X_PROGRESO="1",
+        )
+        cuerpo = b"".join(progreso.streaming_content).decode()
+        self.assertIn("PASO Descargando el catálogo…", cuerpo)
+        self.assertIn("PASO Cruzando el corte 24/11/2026 19:38…", cuerpo)
+        self.assertIn("PASO Guardando proveedores…", cuerpo)
+        self.assertIn("OK\t/\tSe cruzó 1 producto del corte 24/11/2026 19:38.", cuerpo)
+        self.assertFalse(CotizacionProveedor.objects.filter(proveedor="Viejo").exists())
 
 
 def _excel(filas, fecha, nombre):

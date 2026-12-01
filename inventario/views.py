@@ -1,3 +1,4 @@
+import logging
 from decimal import Decimal, InvalidOperation
 from io import BytesIO
 from itertools import groupby
@@ -5,13 +6,17 @@ from urllib.parse import urlsplit
 
 from django.contrib import messages
 from django.core.paginator import Paginator
-from django.db import transaction
-from django.http import Http404, HttpResponse, JsonResponse, QueryDict
+from django.db import connection, transaction
+from django.db.utils import DatabaseError
+from django.http import Http404, HttpResponse, JsonResponse, QueryDict, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 from openpyxl import Workbook
 
-from inventario.baratech import catalogo, con_flecha, cotizaciones, precio_sugerido, promedio_diferencia
+from inventario.baratech import con_flecha, cotizaciones, descarga_con_pasos, precio_sugerido, promedio_diferencia
+
+logger = logging.getLogger(__name__)
 from inventario.carga import ErrorCarga, carga_siguiente, importar_excel, recalcular_variacion
 from inventario.models import CargaInventario, CotizacionProveedor, ItemInventario, PrecioReferencia, margen_actual
 from inventario.referencias import FACTOR_DIFUSION, listar_referencias, precios_de, promedio
@@ -246,46 +251,107 @@ def marcar_fila(request):
 @require_POST
 def consultar_proveedores(request):
     destino = _destino(request.POST.get("siguiente"))
-    crudo = request.POST.get("carga") or ""
-    if crudo.isdigit():
-        carga = CargaInventario.objects.filter(pk=int(crudo)).first()
-    else:
-        carga = CargaInventario.objects.first()
-    if carga is None:
-        messages.error(request, "No hay inventario cargado.")
-        return redirect(destino)
-
-    referencias = listar_referencias(carga, {}, margen_actual())
-    filas, error = catalogo(forzar=True)
-    if error or not filas:
-        messages.error(request, error or "No se pudo consultar Baratech.")
-        return redirect(destino)
-
-    with transaction.atomic():
-        CotizacionProveedor.objects.filter(codigo__in=[fila.codigo for fila in referencias]).delete()
-        nuevas = []
-        con_cotizacion = 0
-        for referencia in referencias:
-            ofertas = cotizaciones(referencia, filas)
-            if not ofertas:
-                continue
-            con_cotizacion += 1
-            for orden, oferta in enumerate(ofertas):
-                nuevas.append(
-                    CotizacionProveedor(
-                        codigo=referencia.codigo,
-                        proveedor=oferta["proveedor"][:120],
-                        condicion=oferta["condicion"][:40],
-                        precio=oferta["precio"],
-                        orden=orden,
-                    )
-                )
-        CotizacionProveedor.objects.bulk_create(nuevas)
-    messages.success(
-        request,
-        f"Se cruzaron {con_cotizacion} productos con otros proveedores.",
-    )
+    carga = _carga_pedida(request.POST.get("carga"))
+    if request.headers.get("X-Progreso") == "1":
+        respuesta = StreamingHttpResponse(
+            _flujo_proveedores(request, carga, destino),
+            content_type="text/plain; charset=utf-8",
+        )
+        respuesta["Cache-Control"] = "no-cache, no-transform"
+        respuesta["X-Accel-Buffering"] = "no"
+        return respuesta
+    for tipo, texto in _pasos_consulta(carga):
+        if tipo == "error":
+            messages.error(request, texto)
+            return redirect(destino)
+        if tipo == "ok":
+            messages.success(request, texto)
+            return redirect(destino)
+    messages.error(request, "No se pudo consultar otros proveedores.")
     return redirect(destino)
+
+
+def _carga_pedida(crudo):
+    if crudo and str(crudo).isdigit():
+        return CargaInventario.objects.filter(pk=int(crudo)).first()
+    return CargaInventario.objects.first()
+
+
+def _flujo_proveedores(request, carga, destino):
+    for tipo, texto in _pasos_consulta(carga):
+        if tipo == "paso":
+            yield f"PASO {texto}\n"
+        elif tipo == "error":
+            yield f"ERROR\t{destino}\t{texto}\n"
+        elif tipo == "ok":
+            yield f"OK\t{destino}\t{texto}\n"
+
+
+def _pasos_consulta(carga):
+    try:
+        yield from _pasos_consulta_de(carga)
+    except Exception:
+        logger.exception("Error al consultar proveedores")
+        yield ("error", "No se pudo consultar otros proveedores.")
+
+
+def _pasos_consulta_de(carga):
+    """Cruza solo el corte elegido (el del filtro, o el último si no hay filtro)."""
+
+    if carga is None:
+        yield ("error", "No hay inventario cargado.")
+        return
+    fecha = timezone.localtime(carga.fecha_corte).strftime("%d/%m/%Y %H:%M")
+    connection.close()
+    filas = []
+    error = ""
+    for evento in descarga_con_pasos():
+        if evento[0] == "paso":
+            yield ("paso", evento[1])
+        else:
+            filas = evento[1]
+            error = evento[2]
+    if error or not filas:
+        yield ("error", error or "No se pudo consultar Baratech.")
+        return
+    yield ("paso", f"Cruzando el corte {fecha}…")
+    referencias = listar_referencias(carga, {}, margen_actual())
+    nuevas = []
+    con_cotizacion = 0
+    for referencia in referencias:
+        try:
+            ofertas = cotizaciones(referencia, filas)
+        except Exception:
+            logger.exception("No se pudo cruzar %s", referencia.codigo)
+            continue
+        if not ofertas:
+            continue
+        con_cotizacion += 1
+        for orden, oferta in enumerate(ofertas):
+            nuevas.append(
+                CotizacionProveedor(
+                    codigo=referencia.codigo[:64],
+                    proveedor=(oferta["proveedor"] or "")[:120],
+                    condicion=(oferta["condicion"] or "")[:40],
+                    precio=oferta["precio"],
+                    orden=orden,
+                )
+            )
+    yield ("paso", "Guardando proveedores…")
+    try:
+        with transaction.atomic():
+            CotizacionProveedor.objects.all().delete()
+            if nuevas:
+                CotizacionProveedor.objects.bulk_create(nuevas, batch_size=500)
+    except DatabaseError:
+        logger.exception("No se pudieron guardar las cotizaciones")
+        yield ("error", "No se pudieron guardar los proveedores.")
+        return
+    if con_cotizacion == 1:
+        texto = f"Se cruzó 1 producto del corte {fecha}."
+    else:
+        texto = f"Se cruzaron {con_cotizacion} productos del corte {fecha}."
+    yield ("ok", texto)
 
 
 @require_POST

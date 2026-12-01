@@ -7,7 +7,7 @@ services:
     plan: free
     region: ohio
     buildCommand: pip install -r requirements.txt && python manage.py collectstatic --noinput && python manage.py migrate
-    startCommand: gunicorn --config gunicorn-cfg.py config.wsgi
+    startCommand: python manage.py migrate && gunicorn --config gunicorn-cfg.py config.wsgi
     envVars:
       - key: DJANGO_ENVIRONMENT
         value: production
