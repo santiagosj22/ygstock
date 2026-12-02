@@ -1,7 +1,11 @@
 {% extends "inventario/base.html" %}
-{% load inventario_extras %}
+{% load inventario_extras static %}
 
 {% block titulo %}Proveedores{% endblock %}
+
+{% block extra_css %}
+  <link rel="stylesheet" href="{% static 'inventario/select2.min.css' %}">
+{% endblock %}
 
 {% block contenido %}
   <header class="encabezado">
@@ -20,32 +24,46 @@
     </div>
   </header>
 
-  <form class="busqueda" method="get">
+  <form class="busqueda" id="filtros-proveedores" method="get">
+    <input type="hidden" name="orden" value="{{ orden }}">
     <label class="campo campo-buscar">Buscar
-      <input type="search" name="q" value="{{ consulta }}" placeholder="Producto, proveedor o condición">
+      <input type="search" name="q" value="{{ consulta }}" placeholder="Producto, condición o color">
+    </label>
+    <div class="campo">Proveedores
+      <select name="proveedor" multiple data-placeholder="Todos">
+        {% for nombre in proveedores %}
+          <option value="{{ nombre }}" {% if nombre in elegidos %}selected{% endif %}>{{ nombre }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <label class="campo campo-corto">Precio desde
+      <input name="desde" type="number" min="0" step="1" inputmode="numeric" value="{{ desde }}" placeholder="1000">
+    </label>
+    <label class="campo campo-corto">Precio hasta
+      <input name="hasta" type="number" min="0" step="1" inputmode="numeric" value="{{ hasta }}" placeholder="2000">
     </label>
     <div class="filtros-acciones">
       <button class="boton" type="submit">Filtrar</button>
-      {% if consulta %}<a class="boton boton-secundario" href="{% url 'inventario:tabla_proveedores' %}">Limpiar</a>{% endif %}
+      {% if hay_filtros %}<a class="boton boton-secundario" href="{% url 'inventario:tabla_proveedores' %}">Limpiar</a>{% endif %}
     </div>
   </form>
 
   {% if not pagina.object_list %}
     <section class="vacio">
-      <h2>{% if consulta %}Sin resultados{% else %}Todavía no hay proveedores{% endif %}</h2>
-      <p>{% if consulta %}Prueba con otro texto.{% else %}En Inventario usa Consultar otros proveedores.{% endif %}</p>
+      <h2>{% if hay_filtros %}Sin resultados{% else %}Todavía no hay proveedores{% endif %}</h2>
+      <p>{% if hay_filtros %}Prueba con otro filtro.{% else %}En Inventario usa Consultar otros proveedores.{% endif %}</p>
     </section>
   {% else %}
-    <p class="conteo">{{ pagina.paginator.count }} ofertas</p>
-    <div class="tabla-wrap solo-escritorio">
+    <p class="conteo">{{ pagina.paginator.count }} oferta{{ pagina.paginator.count|pluralize }}. El precio se filtra en miles, como se ve en la tabla.</p>
+    <div class="tabla-wrap">
       <table class="tabla">
         <thead>
           <tr>
-            <th>Producto</th>
-            <th>Condición</th>
-            <th>Proveedor</th>
-            <th class="num">Precio</th>
-            <th>Colores</th>
+            {% for columna in columnas %}
+              <th class="{% if columna.numerica %}num{% endif %}">
+                <a class="ordenable {% if columna.flecha %}activo{% endif %}" href="?{{ columna.consulta }}">{{ columna.etiqueta }}{% if columna.flecha %} {{ columna.flecha }}{% endif %}</a>
+              </th>
+            {% endfor %}
           </tr>
         </thead>
         <tbody>
@@ -61,29 +79,27 @@
         </tbody>
       </table>
     </div>
-    <div class="tarjetas solo-movil">
-      {% for oferta in pagina %}
-        <article class="tarjeta">
-          <p class="familia">{{ oferta.condicion_texto }}</p>
-          <h2 class="nombre">{{ oferta.nombre }}</h2>
-          <dl class="tarjeta-datos">
-            <div><dt>Proveedor</dt><dd>{{ oferta.proveedor }}</dd></div>
-            <div><dt>Precio</dt><dd>{{ oferta.precio|peso }}</dd></div>
-            <div><dt>Colores</dt><dd>{{ oferta.colores|default:"—" }}</dd></div>
-          </dl>
-        </article>
-      {% endfor %}
-    </div>
     {% if pagina.paginator.num_pages > 1 %}
       <nav class="paginacion" aria-label="Páginas">
         {% if pagina.has_previous %}
-          <a class="boton boton-secundario" href="?q={{ consulta|urlencode }}&page={{ pagina.previous_page_number }}">Anterior</a>
+          <a class="boton boton-secundario" href="?{{ parametros }}&page={{ pagina.previous_page_number }}">Anterior</a>
         {% endif %}
         <span>Página {{ pagina.number }} de {{ pagina.paginator.num_pages }}</span>
         {% if pagina.has_next %}
-          <a class="boton boton-secundario" href="?q={{ consulta|urlencode }}&page={{ pagina.next_page_number }}">Siguiente</a>
+          <a class="boton boton-secundario" href="?{{ parametros }}&page={{ pagina.next_page_number }}">Siguiente</a>
         {% endif %}
       </nav>
     {% endif %}
   {% endif %}
+  <script src="{% static 'inventario/jquery.min.js' %}"></script>
+  <script src="{% static 'inventario/select2.min.js' %}"></script>
+  <script>
+    if (window.jQuery) {
+      jQuery("#filtros-proveedores select[multiple]").select2({
+        width: "100%",
+        closeOnSelect: false,
+        language: { noResults: function () { return "Sin resultados"; } }
+      });
+    }
+  </script>
 {% endblock %}

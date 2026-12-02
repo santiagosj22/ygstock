@@ -214,6 +214,16 @@ nav a.activo:not(.boton) { background: #efeae2; }
 }
 
 .busqueda .campo { flex: 1 1 16rem; }
+.busqueda .campo-corto { flex: 0 1 9rem; }
+
+.tabla th a.ordenable {
+  color: inherit;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.tabla th a.ordenable.activo { color: var(--tinta); }
 
 .boton {
   min-height: 44px;

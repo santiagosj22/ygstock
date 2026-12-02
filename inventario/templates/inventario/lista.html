@@ -82,10 +82,10 @@
         <input type="hidden" name="siguiente" value="{{ request.get_full_path }}">
         <p class="resumen">Mínimo y máximo arman el rango sobre el costo. La renta sale del margen y la difusión es ese precio más 2%.</p>
         <label class="campo">Mínimo
-          <input name="minimo" type="number" min="0" max="100" step="0.01" value="{{ margen.porcentaje_minimo|unlocalize }}" inputmode="decimal" required>
+          <input name="minimo" type="number" min="-1000" max="1000" step="0.01" value="{{ margen.porcentaje_minimo|unlocalize }}" inputmode="decimal" required>
         </label>
         <label class="campo">Máximo
-          <input name="maximo" type="number" min="0" max="100" step="0.01" value="{{ margen.porcentaje_maximo|unlocalize }}" inputmode="decimal" required>
+          <input name="maximo" type="number" min="-1000" max="1000" step="0.01" value="{{ margen.porcentaje_maximo|unlocalize }}" inputmode="decimal" required>
         </label>
         <button class="boton" type="submit">Aplicar rango</button>
       </form>
@@ -100,7 +100,7 @@
           {% endif %}
         </p>
         <label class="campo">Margen %
-          <input name="margen" type="number" min="0" max="1000" step="0.01" inputmode="decimal" required>
+          <input name="margen" type="number" min="-1000" max="1000" step="0.01" inputmode="decimal" required>
         </label>
         <button class="boton" type="submit" {% if not filtrados %}disabled{% endif %}>Aplicar a la vista</button>
       </form>
@@ -114,6 +114,14 @@
         Buscar
         <input type="search" name="q" value="{{ filtros.q }}" placeholder="Código, nombre o color">
       </label>
+      <div class="campo">
+        Equipos
+        <select name="equipo" multiple data-placeholder="Todos">
+          {% for opcion in opciones.equipos %}
+            <option value="{{ opcion.valor }}" {% if opcion.valor in filtros.equipo %}selected{% endif %}>{{ opcion.etiqueta }}</option>
+          {% endfor %}
+        </select>
+      </div>
       <div class="campo">
         Corte
         <select name="carga">
@@ -261,13 +269,13 @@
         <p class="costo" id="editar-costo"></p>
         <p class="error-precio" id="error-precio"></p>
         <label class="campo">Difusión
-          <input class="precio-campo" id="editar-difusion" type="number" min="0" step="1" inputmode="numeric" data-campo="difusion">
+          <input class="precio-campo" id="editar-difusion" type="number" step="1" inputmode="numeric" data-campo="difusion">
         </label>
         <label class="campo">Renta
-          <input class="precio-campo" id="editar-renta" type="number" min="0" step="1" inputmode="numeric" data-campo="renta">
+          <input class="precio-campo" id="editar-renta" type="number" step="1" inputmode="numeric" data-campo="renta">
         </label>
         <label class="campo">Margen %
-          <input class="precio-campo" id="editar-margen" type="number" min="0" max="1000" step="0.01" inputmode="decimal" data-campo="margen">
+          <input class="precio-campo" id="editar-margen" type="number" min="-1000" max="1000" step="0.01" inputmode="decimal" data-campo="margen">
         </label>
       </aside>
     {% else %}

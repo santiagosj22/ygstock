@@ -489,6 +489,54 @@ class CargaTests(TestCase):
         self.assertContains(pagina, 'class="precio-fijo">1102<')
         self.assertContains(pagina, 'class="precio-fijo">1020<')
 
+    def test_el_filtro_de_equipos_agrupa_el_modelo_sin_caracteristicas(self):
+        importar_excel(
+            _excel(
+                [
+                    ("0001", "A", "CELULAR APPLE IPHONE 17 5G 12+256GB E-SIM LILA NUEVO", "CELULARES", "4-MONTERREY", 1000, 1),
+                    ("0002", "B", "CELULAR APPLE IPHONE 17 PRO 5G 12+256GB E-SIM NEGRO NUEVO", "CELULARES", "4-MONTERREY", 1000, 1),
+                    ("0003", "C", "CELULAR APPLE IPHONE 17 PRO MAX 5G 12+512GB E-SIM AZUL NUEVO", "CELULARES", "4-MONTERREY", 1000, 1),
+                    ("0004", "D", "CELULAR APPLE IPHONE 17 5G 8+128GB S-FIS NEGRO EXH", "CELULARES", "2-TIENDA CENTRO", 1000, 1),
+                ],
+                "2026-11-24 7:38 pm",
+                "informe.xlsx",
+            )
+        )
+        pagina = self.client.get("/")
+        self.assertContains(pagina, 'name="equipo"')
+        self.assertContains(pagina, ">iPhone 17<")
+        self.assertContains(pagina, ">iPhone 17 Pro<")
+        self.assertContains(pagina, ">iPhone 17 Pro Max<")
+        solo = self.client.get("/", {"equipo": "IPHONE 17"})
+        self.assertContains(solo, 'data-fila="0001"')
+        self.assertContains(solo, 'data-fila="0004"')
+        self.assertNotContains(solo, 'data-fila="0002"')
+        self.assertNotContains(solo, 'data-fila="0003"')
+
+    def test_margen_renta_y_difusion_pueden_ser_negativos(self):
+        importar_excel(
+            _excel(
+                [("0001", "iPhone", "CELULAR APPLE IPHONE 15 5G 6+128GB E-SIM AZUL NUEVO", "CELULARES", "4-MONTERREY", 1000000, 1)],
+                "2026-11-24 7:38 pm",
+                "informe.xlsx",
+            )
+        )
+        margen = self.client.post("/precios/", {"codigo": "0001", "campo": "margen", "valor": "-10"})
+        self.assertEqual(margen.status_code, 200)
+        self.assertEqual(margen.json()["texto"]["margen"], "-10.00%")
+        self.assertEqual(margen.json()["texto"]["renta"], "−$ 100")
+        self.assertEqual(margen.json()["texto"]["difusion"], "$ 918")
+        renta = self.client.post("/precios/", {"codigo": "0001", "campo": "renta", "valor": "-50"})
+        self.assertEqual(renta.status_code, 200)
+        self.assertEqual(renta.json()["texto"]["margen"], "-5.00%")
+        difusion = self.client.post("/precios/", {"codigo": "0001", "campo": "difusion", "valor": "-100"})
+        self.assertEqual(difusion.status_code, 200)
+        self.assertEqual(difusion.json()["texto"]["difusion"], "−$ 100")
+        self.assertTrue(difusion.json()["texto"]["margen"].startswith("-"))
+        masivo = self.client.post("/margen-vista/", {"margen": "-4", "siguiente": "/"})
+        self.assertEqual(masivo.status_code, 302)
+        self.assertEqual(PrecioReferencia.objects.get(codigo="0001").margen, Decimal("-4.00"))
+
     def test_depura_familias_y_bodegas_que_no_entran(self):
         carga = importar_excel(
             _excel(
@@ -653,6 +701,16 @@ class BaratechTests(TestCase):
         tabla = self.client.get("/proveedores/tabla/")
         self.assertContains(tabla, "Villegas")
         self.assertContains(tabla, "Boom")
+        self.assertContains(tabla, "Precio desde")
+        self.assertContains(tabla, "name=\"proveedor\"")
+        solo = self.client.get("/proveedores/tabla/?proveedor=Villegas")
+        self.assertContains(solo, "<td>Villegas</td>")
+        self.assertNotContains(solo, "<td>Boom</td>")
+        caros = self.client.get("/proveedores/tabla/?desde=2&hasta=2")
+        self.assertContains(caros, "<td>Boom</td>")
+        self.assertNotContains(caros, "<td>Villegas</td>")
+        por_precio = self.client.get("/proveedores/tabla/?orden=-precio").content.decode()
+        self.assertLess(por_precio.index("<td>Boom</td>"), por_precio.index("<td>Villegas</td>"))
         cruce = self.client.post(
             "/proveedores/",
             {"accion": "cruzar", "inicio": "0", "carga": carga.pk, "siguiente": "/"},

@@ -1,9 +1,24 @@
 """Una fila por código: precio promedio y existencia sumada."""
 
+import re
 from decimal import Decimal
 
+from inventario.baratech import clave
 from inventario.models import ItemInventario, PrecioReferencia
 from inventario.seleccion import etiqueta_bodega, orden_bodega
+
+_PALABRA_EQUIPO = {
+    "IPHONE": "iPhone",
+    "PRO": "Pro",
+    "MAX": "Max",
+    "PLUS": "Plus",
+    "AIR": "Air",
+    "ULTRA": "Ultra",
+    "NOTE": "Note",
+    "POCO": "Poco",
+    "REDMI": "Redmi",
+    "DUO": "Duo",
+}
 
 FACTOR_DIFUSION = Decimal("1.02")
 
@@ -88,6 +103,13 @@ def listar_referencias(carga, filtros, margen):
             for codigo in codigos
             if any(fila.bodega in bodegas for fila in por_codigo[codigo])
         }
+    equipos = set(_elegidos(filtros, "equipo"))
+    if equipos:
+        codigos = {
+            codigo
+            for codigo in codigos
+            if any(clave_equipo(fila.descripcion or fila.nombre) in equipos for fila in por_codigo[codigo])
+        }
     for campo in ("clase", "color", "red", "tipo_sim", "ram", "almacenamiento"):
         elegidos = _elegidos(filtros, campo)
         if elegidos:
@@ -144,6 +166,38 @@ def precios_de(costo, margen_operativo, porcentaje_minimo, porcentaje_maximo):
         "renta": (base - costo).quantize(Decimal("0.01")),
         "difusion": (base * FACTOR_DIFUSION).quantize(Decimal("0.01")),
     }
+
+
+def clave_equipo(texto):
+    """Nombre del modelo, sin memoria, RAM, color ni condición."""
+
+    return " ".join(clave(texto or "").modelo)
+
+
+def etiqueta_equipo(valor):
+    palabras = []
+    for token in str(valor or "").split():
+        if token in _PALABRA_EQUIPO:
+            palabras.append(_PALABRA_EQUIPO[token])
+        elif re.fullmatch(r"\d+E", token):
+            palabras.append(f"{token[:-1]}e")
+        elif token.isdigit() or any(caracter.isdigit() for caracter in token):
+            palabras.append(token)
+        else:
+            palabras.append(token.capitalize())
+    return " ".join(palabras)
+
+
+def equipos_disponibles(items):
+    vistos = {}
+    for descripcion, nombre in items.values_list("descripcion", "nombre"):
+        valor = clave_equipo(descripcion or nombre)
+        if valor and valor not in vistos:
+            vistos[valor] = etiqueta_equipo(valor)
+    return [
+        {"valor": valor, "etiqueta": vistos[valor]}
+        for valor in sorted(vistos, key=lambda item: vistos[item].casefold())
+    ]
 
 
 def _elegidos(filtros, campo):

@@ -27,7 +27,7 @@ from inventario.models import (
     PrecioReferencia,
     margen_actual,
 )
-from inventario.referencias import FACTOR_DIFUSION, listar_referencias, precios_de, promedio
+from inventario.referencias import FACTOR_DIFUSION, equipos_disponibles, listar_referencias, precios_de, promedio
 from inventario.templatetags.inventario_extras import delta, en_miles, peso
 from inventario.seleccion import etiqueta_bodega, orden_bodega
 
@@ -188,7 +188,10 @@ def guardar_margenes(request):
     except InvalidOperation:
         messages.error(request, "Los porcentajes deben ser números.")
         return redirect(destino)
-    if minimo < 0 or maximo < 0 or maximo < minimo:
+    if minimo < Decimal("-1000") or maximo > Decimal("1000") or maximo < Decimal("-1000"):
+        messages.error(request, "Los porcentajes tienen que estar entre -1000 y 1000.")
+        return redirect(destino)
+    if maximo < minimo:
         messages.error(request, "El máximo tiene que ser igual o mayor que el mínimo.")
         return redirect(destino)
     margen.porcentaje_minimo = minimo.quantize(Decimal("0.01"))
@@ -210,8 +213,8 @@ def aplicar_margen_vista(request):
         messages.error(request, "El margen tiene que ser un número.")
         return redirect(destino)
     margen = margen.quantize(Decimal("0.01"))
-    if margen < 0 or margen > 1000:
-        messages.error(request, "El margen tiene que estar entre 0 y 1000.")
+    if margen < Decimal("-1000") or margen > Decimal("1000"):
+        messages.error(request, "El margen tiene que estar entre -1000 y 1000.")
         return redirect(destino)
 
     carga, filtros = _vista(destino)
@@ -259,13 +262,42 @@ def marcar_fila(request):
 LOTE_CRUCE = 20
 
 
+COLUMNAS_PROVEEDOR = (
+    ("nombre", "Producto"),
+    ("condicion", "Condición"),
+    ("proveedor", "Proveedor"),
+    ("precio", "Precio"),
+    ("colores", "Colores"),
+)
+
+
 def tabla_proveedores(request):
     consulta = (request.GET.get("q") or "").strip()
+    elegidos = [nombre for nombre in request.GET.getlist("proveedor") if nombre]
+    desde = _miles(request.GET.get("desde"))
+    hasta = _miles(request.GET.get("hasta"))
+    orden = request.GET.get("orden") or "nombre"
+    if orden not in {clave for clave, _ in COLUMNAS_PROVEEDOR} | {f"-{clave}" for clave, _ in COLUMNAS_PROVEEDOR}:
+        orden = "nombre"
     ofertas = OfertaBaratech.objects.all()
     if consulta:
         ofertas = ofertas.filter(
-            Q(nombre__icontains=consulta) | Q(proveedor__icontains=consulta) | Q(condicion__icontains=consulta)
+            Q(nombre__icontains=consulta)
+            | Q(proveedor__icontains=consulta)
+            | Q(condicion__icontains=consulta)
+            | Q(colores__icontains=consulta)
         )
+    if elegidos:
+        ofertas = ofertas.filter(proveedor__in=elegidos)
+    if desde is not None:
+        ofertas = ofertas.filter(precio__gte=desde * 1000)
+    if hasta is not None:
+        ofertas = ofertas.filter(precio__lte=hasta * 1000)
+    ofertas = ofertas.order_by(orden, "id")
+    nombres = list(OfertaBaratech.objects.values_list("proveedor", flat=True).distinct())
+    for nombre in elegidos:
+        if nombre not in nombres:
+            nombres.append(nombre)
     cuando = OfertaBaratech.objects.order_by("-descargada_en").values_list("descargada_en", flat=True).first()
     return render(
         request,
@@ -273,11 +305,43 @@ def tabla_proveedores(request):
         {
             "pagina": Paginator(ofertas, 40).get_page(request.GET.get("page")),
             "consulta": consulta,
+            "parametros": _consulta_tabla(request.GET),
+            "elegidos": elegidos,
+            "desde": request.GET.get("desde") or "",
+            "hasta": request.GET.get("hasta") or "",
+            "orden": orden,
+            "columnas": [
+                {
+                    "clave": clave,
+                    "etiqueta": etiqueta,
+                    "numerica": clave == "precio",
+                    "consulta": _consulta_tabla(request.GET, orden=f"-{clave}" if orden == clave else clave),
+                    "flecha": "↑" if orden == clave else "↓" if orden == f"-{clave}" else "",
+                }
+                for clave, etiqueta in COLUMNAS_PROVEEDOR
+            ],
+            "proveedores": sorted(nombres),
             "total": OfertaBaratech.objects.count(),
             "productos": OfertaBaratech.objects.values("nombre").distinct().count(),
             "cuando": cuando,
+            "hay_filtros": bool(consulta or elegidos or desde is not None or hasta is not None),
         },
     )
+
+
+def _consulta_tabla(params, **cambios):
+    datos = params.copy()
+    datos.pop("page", None)
+    for clave, valor in cambios.items():
+        datos[clave] = valor
+    return datos.urlencode()
+
+
+def _miles(valor):
+    texto = (valor or "").strip().replace(".", "").replace(" ", "")
+    if not texto.isdigit():
+        return None
+    return Decimal(texto)
 
 
 @require_POST
@@ -522,8 +586,8 @@ def guardar_precio(request):
         operativo = valor * Decimal(1000) / costo * Decimal(100)
 
     operativo = operativo.quantize(Decimal("0.01"))
-    if operativo < 0 or operativo > 1000:
-        return JsonResponse({"error": "El porcentaje tiene que estar entre 0 y 1000."}, status=400)
+    if operativo < Decimal("-1000") or operativo > Decimal("1000"):
+        return JsonResponse({"error": "El porcentaje tiene que estar entre -1000 y 1000."}, status=400)
 
     ajuste.margen = operativo
     ajuste.save()
@@ -596,6 +660,7 @@ def _filtros_de(params):
         "almacenamiento": varios("almacenamiento"),
         "variacion": varios("variacion"),
         "marcado": varios("marcado"),
+        "equipo": varios("equipo"),
     }
 
 
@@ -610,6 +675,7 @@ def _opciones(carga):
         "sims": _valores(base, "tipo_sim"),
         "rams": _medidas(_valores(base, "ram")),
         "memorias": _medidas(_valores(base, "almacenamiento")),
+        "equipos": equipos_disponibles(base),
     }
 
 
