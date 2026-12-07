@@ -6,11 +6,15 @@
 {% block contenido %}
   <header class="encabezado">
     <div>
-      <p class="kicker">{{ cuenta.estado }} · vence {{ cuenta.vence_el|date:"d/m/Y" }}</p>
+      <p class="kicker"><span class="estado-cobro estado-{{ cuenta.situacion }}">{{ cuenta.estado }}</span> · vence {{ cuenta.vence_el|date:"d/m/Y" }}</p>
       <h1>{{ cuenta.cliente }}</h1>
-      <p class="resumen">{{ cuenta.plazo }}. Entregado el {{ cuenta.creada_en|date:"d/m/Y H:i" }}. Esto no es una factura: es la constancia de lo entregado y de lo que va pagando.</p>
+      <p class="resumen">Factura {{ cuenta.factura|default:"—" }}. {{ cuenta.plazo }}. Entregado el {{ cuenta.creada_en|date:"d/m/Y H:i" }}. Esto no es una factura legal: es la constancia de lo entregado y de lo que va pagando.</p>
     </div>
-    <a class="boton boton-secundario" href="{% url 'inventario:cartera' %}">Volver a cartera</a>
+    <div class="acciones-cuenta">
+      <button class="boton abrir-recordatorio" type="button">Mensaje</button>
+      <a class="boton boton-secundario" href="{% url 'inventario:cartera' %}">Volver a cartera</a>
+      <template class="recordatorio">{{ cuenta.recordatorio }}</template>
+    </div>
   </header>
 
   <section class="stats">
@@ -88,6 +92,8 @@
       </table>
     </div>
   {% endif %}
+
+  {% include "inventario/_recordatorio.html" %}
 
   {% if guardada %}
     <script>

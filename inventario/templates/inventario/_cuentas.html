@@ -1,10 +1,11 @@
 {% load inventario_extras %}
-<div class="tabla-wrap">
-  <table class="tabla">
+<div class="tabla-wrap tabla-cartera-wrap">
+  <table class="tabla tabla-cartera">
     <thead>
       <tr>
         <th>Cliente</th>
-        <th>Plazo</th>
+        <th>Factura</th>
+        <th>Tiempo</th>
         <th>Vence</th>
         <th class="num">Total</th>
         <th class="num">Pagado</th>
@@ -17,13 +18,21 @@
       {% for cuenta in cuentas %}
         <tr>
           <td>{{ cuenta.cliente }}</td>
-          <td>{{ cuenta.plazo }}</td>
-          <td>{{ cuenta.vence_el|date:"d/m/Y" }}</td>
-          <td class="num">{{ cuenta.total|peso }}</td>
-          <td class="num">{{ cuenta.pagado|peso }}</td>
-          <td class="num">{{ cuenta.saldo|peso }}</td>
-          <td>{{ cuenta.estado }}</td>
-          <td><a class="boton boton-secundario" href="{% url 'inventario:cuenta' cuenta.pk %}">Ver</a></td>
+          <td data-etiqueta="Factura">{{ cuenta.factura|default:"—" }}</td>
+          <td data-etiqueta="Tiempo">{{ cuenta.plazo }}</td>
+          <td class="fechas-cuenta">
+            <span>factura: {{ cuenta.creada_en|date:"d/m/Y" }}</span>
+            <span>vence: {{ cuenta.vence_el|date:"d/m/Y" }}</span>
+          </td>
+          <td class="num monto" data-etiqueta="Total">{{ cuenta.total|peso }}</td>
+          <td class="num monto" data-etiqueta="Pagado">{{ cuenta.pagado|peso }}</td>
+          <td class="num monto" data-etiqueta="Saldo">{{ cuenta.saldo|peso }}</td>
+          <td><span class="estado-cobro estado-{{ cuenta.situacion }}">{{ cuenta.estado }}</span></td>
+          <td class="acciones-cuenta">
+            <button class="boton boton-secundario abrir-recordatorio" type="button">Mensaje</button>
+            <a class="boton boton-secundario" href="{% url 'inventario:cuenta' cuenta.pk %}">Ver</a>
+            <template class="recordatorio">{{ cuenta.recordatorio }}</template>
+          </td>
         </tr>
       {% endfor %}
     </tbody>

@@ -1,0 +1,57 @@
+<aside class="panel-lateral panel-recordatorio" id="panel-recordatorio">
+  <div class="panel-tope">
+    <strong>Mensaje</strong>
+    <button class="boton boton-secundario" id="cerrar-recordatorio" type="button">Cerrar</button>
+  </div>
+  <textarea class="texto-mensaje" id="texto-recordatorio" rows="16" aria-label="Mensaje de recordatorio"></textarea>
+  <button class="boton" id="copiar-recordatorio" type="button">Copiar</button>
+  <a class="boton boton-whatsapp" id="whatsapp-recordatorio" target="_blank" rel="noopener">WhatsApp</a>
+</aside>
+<script>
+  (function () {
+    const panel = document.getElementById("panel-recordatorio");
+    const area = document.getElementById("texto-recordatorio");
+    const enlace = document.getElementById("whatsapp-recordatorio");
+    const copiar = document.getElementById("copiar-recordatorio");
+    if (!panel || !area || !enlace) return;
+    function publicar(texto) {
+      enlace.href = "https://wa.me/?text=" + encodeURIComponent(texto);
+    }
+    function abrir(texto) {
+      area.value = texto;
+      publicar(texto);
+      panel.classList.add("abierto");
+      area.focus();
+    }
+    function cerrar() {
+      panel.classList.remove("abierto");
+    }
+    document.querySelectorAll(".abrir-recordatorio").forEach(function (boton) {
+      boton.addEventListener("click", function () {
+        const plantilla = boton.parentElement.querySelector("template.recordatorio");
+        const texto = plantilla ? plantilla.content.textContent.replace(/^\n/, "").replace(/\s+$/, "") : "";
+        abrir(texto);
+      });
+    });
+    area.addEventListener("input", function () { publicar(area.value); });
+    document.getElementById("cerrar-recordatorio").addEventListener("click", cerrar);
+    document.addEventListener("keydown", function (evento) {
+      if (evento.key === "Escape") cerrar();
+    });
+    if (copiar) {
+      copiar.addEventListener("click", function () {
+        const texto = area.value;
+        const marcar = function () {
+          copiar.textContent = "Copiado";
+          window.setTimeout(function () { copiar.textContent = "Copiar"; }, 1200);
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(texto).then(marcar).catch(function () {});
+          return;
+        }
+        area.select();
+        if (document.execCommand("copy")) marcar();
+      });
+    }
+  })();
+</script>

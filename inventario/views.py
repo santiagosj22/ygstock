@@ -1,5 +1,6 @@
 import json
 import logging
+import uuid
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 from io import BytesIO
@@ -8,7 +9,7 @@ from urllib.parse import urlsplit
 
 from django.contrib import messages
 from django.core.paginator import Paginator
-from django.db import connection, transaction
+from django.db import IntegrityError, connection, transaction
 from django.db.models import Q
 from django.db.utils import DatabaseError
 from django.http import Http404, HttpResponse, JsonResponse, QueryDict
@@ -638,7 +639,11 @@ PLAZOS = {
 
 def facturar(request):
     crudo = (request.GET.get("carga") or "").strip()
-    return render(request, "inventario/facturar.html", {"carga": crudo if crudo.isdigit() else ""})
+    return render(
+        request,
+        "inventario/facturar.html",
+        {"carga": crudo if crudo.isdigit() else "", "envio": uuid.uuid4().hex},
+    )
 
 
 def _redirect_facturar(request):
@@ -649,17 +654,38 @@ def _redirect_facturar(request):
 
 
 def cartera(request):
-    q = (request.GET.get("q") or "").strip()
+    clientes_sel = [nombre.strip() for nombre in request.GET.getlist("cliente") if nombre.strip()]
+    estados = [clave for clave in request.GET.getlist("estado") if clave in CuentaCobro.SITUACIONES]
+    desde = parse_date(request.GET.get("desde") or "")
+    hasta = parse_date(request.GET.get("hasta") or "")
+    clientes = list(CuentaCobro.objects.order_by("cliente").values_list("cliente", flat=True).distinct())
     cuentas = CuentaCobro.objects.prefetch_related("lineas", "abonos")
-    if q:
-        cuentas = cuentas.filter(cliente__icontains=q)
+    if clientes_sel:
+        cuentas = cuentas.filter(cliente__in=clientes_sel)
+    if desde:
+        cuentas = cuentas.filter(vence_el__gte=desde)
+    if hasta:
+        cuentas = cuentas.filter(vence_el__lte=hasta)
     cuentas = list(cuentas)
+    if estados:
+        cuentas = [cuenta for cuenta in cuentas if cuenta.situacion in estados]
     pendientes = sorted((cuenta for cuenta in cuentas if cuenta.saldo > 0), key=lambda cuenta: (cuenta.vence_el, cuenta.pk))
     pagadas = sorted((cuenta for cuenta in cuentas if cuenta.saldo <= 0), key=lambda cuenta: cuenta.pk, reverse=True)
+    visibles = sorted(cuentas, key=lambda cuenta: (cuenta.vence_el, cuenta.pk)) if estados else []
     return render(
         request,
         "inventario/cartera.html",
-        {"pendientes": pendientes, "pagadas": pagadas, "q": q},
+        {
+            "pendientes": pendientes,
+            "pagadas": pagadas,
+            "visibles": visibles,
+            "clientes": clientes,
+            "clientes_sel": clientes_sel,
+            "estados": estados,
+            "desde": desde.isoformat() if desde else "",
+            "hasta": hasta.isoformat() if hasta else "",
+            "hay_filtro": bool(clientes_sel or estados or desde or hasta),
+        },
     )
 
 
@@ -679,10 +705,19 @@ def cuenta(request, pk):
 @require_POST
 def guardar_cuenta(request):
     cliente = (request.POST.get("cliente") or "").strip()
+    factura = (request.POST.get("factura") or "").strip()
     plazo = request.POST.get("plazo") or ""
+    envio = (request.POST.get("envio") or "").strip()[:64]
     if not cliente:
         messages.error(request, "Escribe el nombre del cliente.")
         return _redirect_facturar(request)
+    if not factura:
+        messages.error(request, "Escribe el número de factura.")
+        return _redirect_facturar(request)
+    if envio:
+        previa = CuentaCobro.objects.filter(envio=envio).first()
+        if previa:
+            return redirect(f"/cartera/{previa.pk}/?guardada=1")
     if plazo == "fecha":
         vence = parse_date(request.POST.get("fecha") or "")
         plazo_texto = "Otra fecha"
@@ -719,14 +754,26 @@ def guardar_cuenta(request):
     if not limpias:
         messages.error(request, "Agrega al menos un equipo al carrito.")
         return _redirect_facturar(request)
-    with transaction.atomic():
-        registro = CuentaCobro.objects.create(cliente=cliente[:160], plazo=plazo_texto, vence_el=vence)
-        LineaCobro.objects.bulk_create(
-            [
-                LineaCobro(cuenta=registro, codigo=codigo, nombre=nombre, cantidad=cantidad, precio=precio)
-                for codigo, nombre, cantidad, precio in limpias
-            ]
-        )
+    try:
+        with transaction.atomic():
+            registro = CuentaCobro.objects.create(
+                cliente=cliente[:160],
+                factura=factura[:40],
+                plazo=plazo_texto,
+                vence_el=vence,
+                envio=envio or None,
+            )
+            LineaCobro.objects.bulk_create(
+                [
+                    LineaCobro(cuenta=registro, codigo=codigo, nombre=nombre, cantidad=cantidad, precio=precio)
+                    for codigo, nombre, cantidad, precio in limpias
+                ]
+            )
+    except IntegrityError:
+        previa = CuentaCobro.objects.filter(envio=envio).first() if envio else None
+        if previa:
+            return redirect(f"/cartera/{previa.pk}/?guardada=1")
+        raise
     messages.success(request, f"Quedó registrada la entrega de {registro.cliente}.")
     return redirect(f"/cartera/{registro.pk}/?guardada=1")
 

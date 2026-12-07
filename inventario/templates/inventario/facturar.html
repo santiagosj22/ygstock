@@ -33,9 +33,13 @@
       <form class="facturar-form" id="form-facturar" method="post" action="{% url 'inventario:guardar_cuenta' %}">
         {% csrf_token %}
         <input type="hidden" name="lineas" id="facturar-lineas">
+        <input type="hidden" name="envio" value="{{ envio }}">
         {% if carga %}<input type="hidden" name="carga" value="{{ carga }}">{% endif %}
         <label class="campo">Cliente
           <input name="cliente" id="facturar-cliente" maxlength="160" autocomplete="name" required>
+        </label>
+        <label class="campo">Factura
+          <input name="factura" id="facturar-factura" maxlength="40" autocomplete="off" required>
         </label>
         <label class="campo">Tiempo de pago
           <select name="plazo" id="facturar-plazo">
@@ -320,7 +324,9 @@
     const plazoFactura = document.getElementById("facturar-plazo");
     const fechaFactura = document.getElementById("facturar-fecha-campo");
     const clienteFactura = document.getElementById("facturar-cliente");
+    const numeroFactura = document.getElementById("facturar-factura");
     const fechaInput = document.getElementById("facturar-fecha");
+    let enviandoFactura = false;
     function mostrarFecha() {
       const otra = plazoFactura && plazoFactura.value === "fecha";
       if (fechaFactura) fechaFactura.hidden = !otra;
@@ -329,6 +335,7 @@
     function guardarDatos() {
       sessionStorage.setItem(claveDatos, JSON.stringify({
         cliente: clienteFactura ? clienteFactura.value : "",
+        factura: numeroFactura ? numeroFactura.value : "",
         plazo: plazoFactura ? plazoFactura.value : "30",
         fecha: fechaInput ? fechaInput.value : ""
       }));
@@ -337,16 +344,22 @@
       const datos = leerJson(claveDatos, {});
       if (!datos || typeof datos !== "object") return;
       if (clienteFactura && datos.cliente) clienteFactura.value = datos.cliente;
+      if (numeroFactura && datos.factura) numeroFactura.value = datos.factura;
       if (plazoFactura && datos.plazo) plazoFactura.value = datos.plazo;
       if (fechaInput && datos.fecha) fechaInput.value = datos.fecha;
       mostrarFecha();
     }
     if (plazoFactura) plazoFactura.addEventListener("change", function () { mostrarFecha(); guardarDatos(); });
     if (clienteFactura) clienteFactura.addEventListener("input", guardarDatos);
+    if (numeroFactura) numeroFactura.addEventListener("input", guardarDatos);
     if (fechaInput) fechaInput.addEventListener("change", guardarDatos);
     const formFacturar = document.getElementById("form-facturar");
     if (formFacturar) {
       formFacturar.addEventListener("submit", function (evento) {
+        if (enviandoFactura) {
+          evento.preventDefault();
+          return;
+        }
         const lineas = leerCarrito();
         const error = document.getElementById("error-facturar");
         if (!lineas.length) {
@@ -359,15 +372,32 @@
           if (error) error.textContent = "Escribe el nombre del cliente.";
           return;
         }
+        if (!numeroFactura || !numeroFactura.value.trim()) {
+          evento.preventDefault();
+          if (error) error.textContent = "Escribe el número de factura.";
+          return;
+        }
         if (plazoFactura && plazoFactura.value === "fecha" && fechaInput && !fechaInput.value) {
           evento.preventDefault();
           if (error) error.textContent = "Elige la fecha de pago.";
           return;
         }
+        enviandoFactura = true;
+        const enviar = document.getElementById("facturar-guardar");
+        if (enviar) {
+          enviar.disabled = true;
+          enviar.textContent = "Guardando…";
+        }
         document.getElementById("facturar-lineas").value = JSON.stringify(lineas);
         guardarDatos();
       });
     }
+    window.addEventListener("pageshow", function () {
+      enviandoFactura = false;
+      textoGuardar();
+      const enviar = document.getElementById("facturar-guardar");
+      if (enviar) enviar.disabled = !leerCarrito().length;
+    });
     const botonSiguiente = document.getElementById("facturar-siguiente");
     const botonAtras = document.getElementById("facturar-atras");
     if (botonSiguiente) botonSiguiente.addEventListener("click", irACobro);

@@ -161,10 +161,20 @@ class CotizacionProveedor(models.Model):
 class CuentaCobro(models.Model):
     """Constancia de lo entregado a un cliente. No es una factura legal."""
 
+    SITUACIONES = {
+        "vencido": "Vencido",
+        "proximo": "Próximo a vencer",
+        "alerta": "Alerta",
+        "vigente": "Vigente",
+        "pagada": "Pagada",
+    }
+
     cliente = models.CharField(max_length=160)
+    factura = models.CharField(max_length=40, blank=True)
     plazo = models.CharField(max_length=40)
     vence_el = models.DateField()
     creada_en = models.DateTimeField(auto_now_add=True)
+    envio = models.CharField(max_length=64, blank=True, null=True, unique=True)
 
     class Meta:
         ordering = ["vence_el", "-id"]
@@ -172,7 +182,8 @@ class CuentaCobro(models.Model):
         verbose_name_plural = "cuentas por cobrar"
 
     def __str__(self):
-        return f"{self.cliente} · {self.vence_el:%Y-%m-%d}"
+        numero = f" · {self.factura}" if self.factura else ""
+        return f"{self.cliente}{numero} · {self.vence_el:%Y-%m-%d}"
 
     @property
     def total(self):
@@ -187,12 +198,66 @@ class CuentaCobro(models.Model):
         return (self.total - self.pagado).quantize(Decimal("0.01"))
 
     @property
-    def estado(self):
+    def situacion(self):
+        """Semáforo según el saldo y los días que faltan para la fecha de pago."""
+        guardada = getattr(self, "_situacion", None)
+        if guardada:
+            return guardada
         if self.saldo <= 0:
-            return "Pagada"
-        if self.vence_el < timezone.localdate():
-            return "Vencida"
-        return "Pendiente"
+            clave = "pagada"
+        else:
+            dias = (self.vence_el - timezone.localdate()).days
+            if dias < 0:
+                clave = "vencido"
+            elif dias <= 3:
+                clave = "proximo"
+            elif dias <= 7:
+                clave = "alerta"
+            else:
+                clave = "vigente"
+        self._situacion = clave
+        return clave
+
+    @property
+    def estado(self):
+        return self.SITUACIONES[self.situacion]
+
+    def recordatorio(self):
+        """Texto para recordar la compra, el acuerdo y lo que sigue pendiente."""
+        from inventario.templatetags.inventario_extras import peso
+
+        fecha = timezone.localtime(self.creada_en).strftime("%d/%m/%Y")
+        equipos = [
+            f"• {linea.cantidad} × {linea.nombre} — {peso(linea.precio)} — {peso(linea.subtotal)}"
+            for linea in self.lineas.all()
+        ]
+        abonos = sorted(self.abonos.all(), key=lambda abono: (abono.fecha, abono.pk))
+        if abonos:
+            reporte = "\n".join(
+                f"• {abono.fecha:%d/%m/%Y} — {peso(abono.valor)}" + (f" — {abono.nota}" if abono.nota else "")
+                for abono in abonos
+            )
+        else:
+            reporte = "No hay abonos reportados."
+        return (
+            f"Hola {self.cliente}, te recuerdo la compra.\n"
+            f"\n"
+            f"Factura: {self.factura or '—'}\n"
+            f"Fecha: {fecha}\n"
+            f"Vence: {self.vence_el:%d/%m/%Y}\n"
+            f"Acuerdo de pago: {self.plazo}\n"
+            f"Estado: {self.estado}\n"
+            f"\n"
+            f"Equipos:\n"
+            f"{chr(10).join(equipos) if equipos else '• Sin equipos'}\n"
+            f"\n"
+            f"Total: {peso(self.total)}\n"
+            f"\n"
+            f"Abonos:\n"
+            f"{reporte}\n"
+            f"Pagado: {peso(self.pagado)}\n"
+            f"Saldo pendiente: {peso(self.saldo)}"
+        )
 
 
 class LineaCobro(models.Model):

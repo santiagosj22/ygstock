@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from io import BytesIO
 
@@ -14,6 +14,7 @@ from inventario.models import (
     CotizacionProveedor,
     CuentaCobro,
     ItemInventario,
+    LineaCobro,
     OfertaBaratech,
     PlantillaMensaje,
     PrecioReferencia,
@@ -839,6 +840,7 @@ class CarteraTests(TestCase):
             "/cartera/guardar/",
             {
                 "cliente": "Juan Pérez",
+                "factura": "F-100",
                 "plazo": "8",
                 "lineas": json.dumps(
                     [{"codigo": "0001", "nombre": "iPhone 15", "cantidad": 2, "precio": "1140"}]
@@ -847,13 +849,25 @@ class CarteraTests(TestCase):
         )
         cuenta = CuentaCobro.objects.prefetch_related("lineas", "abonos").get()
         self.assertEqual(cuenta.cliente, "Juan Pérez")
+        self.assertEqual(cuenta.factura, "F-100")
         self.assertEqual(cuenta.plazo, "8 días")
+        self.assertEqual(cuenta.situacion, "vigente")
         self.assertEqual(cuenta.total, Decimal("2280000.00"))
         self.assertEqual(cuenta.saldo, Decimal("2280000.00"))
         self.assertRedirects(respuesta, f"/cartera/{cuenta.pk}/?guardada=1")
         listado = self.client.get("/cartera/")
         self.assertContains(listado, "Juan Pérez")
-        self.assertContains(listado, "Pendiente")
+        self.assertContains(listado, "F-100")
+        self.assertContains(listado, "estado-vigente")
+        self.assertContains(listado, f"factura: {timezone.localtime(cuenta.creada_en):%d/%m/%Y}")
+        self.assertContains(listado, f"vence: {cuenta.vence_el:%d/%m/%Y}")
+        self.assertContains(listado, "te recuerdo la compra")
+        self.assertContains(listado, "Factura: F-100")
+        self.assertContains(listado, "Acuerdo de pago: 8 días")
+        self.assertContains(listado, "Estado: Vigente")
+        self.assertContains(listado, "2 × iPhone 15")
+        self.assertContains(listado, "No hay abonos reportados.")
+        self.assertContains(listado, "Saldo pendiente: $ 2.280")
         abono = self.client.post(
             f"/cartera/{cuenta.pk}/abonar/",
             {"valor": "1000", "nota": "primer abono"},
@@ -868,6 +882,8 @@ class CarteraTests(TestCase):
         detalle = self.client.get(f"/cartera/{cuenta.pk}/")
         self.assertContains(detalle, "primer abono")
         self.assertContains(detalle, "iPhone 15")
+        self.assertContains(detalle, "Pagado: $ 1.000")
+        self.assertContains(detalle, "Saldo pendiente: $ 1.280")
         vacio = self.client.post("/cartera/guardar/", {"cliente": "", "plazo": "contado", "lineas": "[]"})
         self.assertEqual(vacio.status_code, 302)
         self.assertEqual(CuentaCobro.objects.count(), 1)
@@ -879,6 +895,7 @@ class CarteraTests(TestCase):
             "/cartera/guardar/",
             {
                 "cliente": "Salida de stock",
+                "factura": "F-0",
                 "plazo": "contado",
                 "lineas": json.dumps(
                     [{"codigo": "9", "nombre": "Equipo parado", "cantidad": 1, "precio": "-10"}]
@@ -894,9 +911,62 @@ class CarteraTests(TestCase):
         pagina = self.client.get("/facturar/?carga=3")
         self.assertContains(pagina, "Guardar entrega")
         self.assertContains(pagina, "Tiempo de pago")
+        self.assertContains(pagina, "Factura")
+        self.assertContains(pagina, 'name="envio"')
         self.assertContains(pagina, 'name="carga" value="3"')
         self.assertContains(pagina, "Volver al inventario")
         self.assertNotContains(pagina, "panel-carrito")
+
+    def test_el_mismo_envio_no_guarda_dos_veces(self):
+        import json
+
+        datos = {
+            "cliente": "Prueba",
+            "factura": "99",
+            "plazo": "contado",
+            "envio": "envio-unico",
+            "lineas": json.dumps([{"codigo": "1", "nombre": "Equipo", "cantidad": 1, "precio": "10"}]),
+        }
+        self.client.post("/cartera/guardar/", datos)
+        repetido = self.client.post("/cartera/guardar/", datos)
+        self.assertEqual(CuentaCobro.objects.count(), 1)
+        cuenta = CuentaCobro.objects.get()
+        self.assertRedirects(repetido, f"/cartera/{cuenta.pk}/?guardada=1")
+
+    def test_cartera_filtra_cliente_fecha_y_estado(self):
+        hoy = timezone.localdate()
+        cuentas = {
+            "vigente": CuentaCobro.objects.create(cliente="Ana", factura="FAC-VIG", plazo="30 días", vence_el=hoy + timedelta(days=20)),
+            "alerta": CuentaCobro.objects.create(cliente="Ana", factura="FAC-ALE", plazo="8 días", vence_el=hoy + timedelta(days=5)),
+            "proximo": CuentaCobro.objects.create(cliente="Luis", factura="FAC-PRO", plazo="8 días", vence_el=hoy + timedelta(days=1)),
+            "vencido": CuentaCobro.objects.create(cliente="Luis", factura="FAC-VEN", plazo="Contado", vence_el=hoy - timedelta(days=2)),
+        }
+        for cuenta in cuentas.values():
+            LineaCobro.objects.create(cuenta=cuenta, nombre="Equipo", cantidad=1, precio=Decimal("1000"))
+        pagina = self.client.get("/cartera/", {"cliente": "Ana", "estado": "alerta"})
+        self.assertContains(pagina, "estado-alerta")
+        self.assertContains(pagina, "FAC-ALE")
+        self.assertNotContains(pagina, "FAC-VIG")
+        self.assertNotContains(pagina, "FAC-PRO")
+        fechas = self.client.get(
+            "/cartera/",
+            {"desde": (hoy - timedelta(days=2)).isoformat(), "hasta": hoy.isoformat()},
+        )
+        self.assertContains(fechas, "FAC-VEN")
+        self.assertNotContains(fechas, "FAC-ALE")
+        self.assertNotContains(fechas, "FAC-PRO")
+        self.assertContains(self.client.get("/cartera/", {"estado": "vencido"}), "estado-vencido")
+        self.assertContains(self.client.get("/cartera/", {"estado": "proximo"}), "estado-proximo")
+        self.assertContains(self.client.get("/cartera/", {"estado": "vigente"}), "estado-vigente")
+        varios = self.client.get("/cartera/", {"cliente": ["Ana", "Luis"], "estado": ["vigente", "vencido"]})
+        self.assertContains(varios, "FAC-VIG")
+        self.assertContains(varios, "FAC-VEN")
+        self.assertNotContains(varios, "FAC-ALE")
+        self.assertNotContains(varios, "FAC-PRO")
+        self.assertContains(varios, "select2.min.js")
+        self.assertContains(varios, 'name="cliente" multiple')
+        self.assertContains(varios, 'name="estado" multiple')
+        self.assertContains(varios, 'data-etiqueta="Factura"')
 
 
 def _excel(filas, fecha, nombre):
