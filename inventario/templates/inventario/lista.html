@@ -289,26 +289,80 @@
       });
       document.getElementById("cerrar-margenes").addEventListener("click", cerrarPaneles);
       fondo.addEventListener("click", cerrarPaneles);
+      let selectAbierto = null;
+      let observadorMenu = null;
+      let colocandoMenu = false;
+      let seguirTimer = null;
       function colocarDespliegue(select) {
-        if (window.matchMedia("(min-width: 861px)").matches) return;
+        if (colocandoMenu || !select || window.matchMedia("(min-width: 861px)").matches) return;
         const instancia = jQuery(select).data("select2");
         if (!instancia || !instancia.dropdown) return;
         const caja = instancia.$container[0];
         const menu = instancia.dropdown.$dropdown[0];
-        const envoltura = instancia.dropdown.$dropdownContainer && instancia.dropdown.$dropdownContainer[0];
-        const panel = document.getElementById("filtros");
-        if (!caja || !menu || !panel) return;
-        const panelCaja = panel.getBoundingClientRect();
+        const envoltura = (instancia.dropdown.$dropdownContainer && instancia.dropdown.$dropdownContainer[0]) || menu;
+        if (!caja || !envoltura) return;
+        colocandoMenu = true;
+        if (envoltura.parentElement !== document.body) document.body.appendChild(envoltura);
         const seleccion = caja.getBoundingClientRect();
-        const destino = envoltura || menu;
-        destino.style.top = (seleccion.bottom - panelCaja.top + panel.scrollTop) + "px";
-        destino.style.left = (seleccion.left - panelCaja.left) + "px";
-        destino.style.width = seleccion.width + "px";
-        if (envoltura) {
+        const vista = window.visualViewport;
+        const origen = vista ? vista.offsetTop : 0;
+        const limite = vista ? origen + vista.height : window.innerHeight;
+        envoltura.style.setProperty("position", "fixed", "important");
+        envoltura.style.setProperty("left", seleccion.left + "px", "important");
+        envoltura.style.setProperty("width", seleccion.width + "px", "important");
+        envoltura.style.setProperty("top", seleccion.bottom + "px", "important");
+        envoltura.style.right = "auto";
+        envoltura.style.bottom = "auto";
+        envoltura.style.zIndex = "80";
+        if (menu && menu !== envoltura) {
+          menu.style.position = "relative";
           menu.style.top = "0px";
           menu.style.left = "0px";
           menu.style.width = "100%";
         }
+        const altoMenu = envoltura.getBoundingClientRect().height;
+        const espacioAbajo = limite - seleccion.bottom;
+        const espacioArriba = seleccion.top - origen;
+        if (altoMenu && espacioAbajo < altoMenu && espacioArriba > espacioAbajo) {
+          envoltura.style.setProperty("top", Math.max(origen + 8, seleccion.top - altoMenu) + "px", "important");
+        }
+        colocandoMenu = false;
+        if (observadorMenu) observadorMenu.disconnect();
+        if (window.ResizeObserver) {
+          observadorMenu = new ResizeObserver(function () {
+            if (selectAbierto === select) colocarDespliegue(select);
+          });
+          observadorMenu.observe(envoltura);
+        }
+      }
+      function programarDespliegue(select) {
+        selectAbierto = select;
+        if (seguirTimer) window.clearInterval(seguirTimer);
+        let pasos = 0;
+        seguirTimer = window.setInterval(function () {
+          if (selectAbierto !== select) {
+            window.clearInterval(seguirTimer);
+            return;
+          }
+          colocarDespliegue(select);
+          pasos += 1;
+          if (pasos > 25) window.clearInterval(seguirTimer);
+        }, 80);
+        colocarDespliegue(select);
+      }
+      function seguirMenu() {
+        if (!selectAbierto) return;
+        const select = selectAbierto;
+        window.requestAnimationFrame(function () {
+          if (selectAbierto === select) colocarDespliegue(select);
+        });
+      }
+      if (panelFiltros) panelFiltros.addEventListener("scroll", seguirMenu, { passive: true, capture: true });
+      window.addEventListener("scroll", seguirMenu, true);
+      window.addEventListener("resize", seguirMenu);
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener("resize", seguirMenu);
+        window.visualViewport.addEventListener("scroll", seguirMenu);
       }
       function iniciarSelect() {
         if (!window.jQuery || jQuery("#filtros select").first().hasClass("select2-hidden-accessible")) {
@@ -327,9 +381,13 @@
             if (jQuery(this).data("select2")) jQuery(this).select2("close");
           });
         });
-        selects.on("select2:open", function () {
-          const select = this;
-          window.requestAnimationFrame(function () { colocarDespliegue(select); });
+        selects.on("select2:open", function () { programarDespliegue(this); });
+        selects.on("select2:close", function () {
+          if (selectAbierto === this) {
+            selectAbierto = null;
+            if (seguirTimer) window.clearInterval(seguirTimer);
+            if (observadorMenu) observadorMenu.disconnect();
+          }
         });
       }
       if (window.matchMedia("(min-width: 861px)").matches) {
