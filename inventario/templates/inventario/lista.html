@@ -173,7 +173,7 @@
     {% if referencias %}
       <p class="conteo">{{ referencias|length }} referencia{{ referencias|length|pluralize }}</p>
 
-      <div class="tabla-wrap">
+      <div class="tabla-wrap tabla-inventario-wrap">
         <table class="tabla" id="tabla-inventario">
           <thead>
             <tr>
@@ -200,8 +200,8 @@
                   {% include "inventario/_codigo.html" with codigo=item.codigo %}
                 </td>
                 <td>{% include "inventario/_ficha.html" %}</td>
-                <td>{% include "inventario/_sedes.html" %}</td>
-                <td>{% include "inventario/_proveedores.html" %}</td>
+                <td data-etiqueta="Bodegas">{% include "inventario/_sedes.html" %}</td>
+                <td data-etiqueta="Otros proveedores">{% include "inventario/_proveedores.html" %}</td>
                 <td>{% include "inventario/_precios.html" with editar=True %}</td>
                 <td>{% include "inventario/_existencia.html" %}</td>
               </tr>

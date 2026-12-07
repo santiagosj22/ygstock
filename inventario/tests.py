@@ -316,6 +316,8 @@ class CargaTests(TestCase):
         self.assertContains(respuesta, 'id="tabla-inventario"')
         self.assertContains(respuesta, "datatables.min.js")
         self.assertEqual(respuesta.content.decode().count('class="marcar"'), 1)
+        self.assertContains(respuesta, 'data-etiqueta="Bodegas"')
+        self.assertContains(respuesta, 'data-etiqueta="Otros proveedores"')
         self.assertContains(respuesta, "iPhone 15")
         self.assertContains(respuesta, 'aria-label="Rosa"')
         self.assertContains(respuesta, 'class="punto"')

@@ -1276,6 +1276,115 @@ button.suiche:focus-visible { outline: 2px solid var(--tinta); outline-offset: 2
   }
   .equipo-factura .boton,
   #agregar-carrito { width: 100%; }
+  .tabla-inventario-wrap {
+    overflow: visible;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+  }
+  body .tabla-inventario-wrap .dataTables_length,
+  body .tabla-inventario-wrap .dataTables_filter,
+  body .tabla-inventario-wrap .dataTables_info,
+  body .tabla-inventario-wrap .dataTables_paginate {
+    float: none;
+    text-align: left;
+    margin: 0 0 0.7rem;
+  }
+  body .tabla-inventario-wrap .dataTables_filter input {
+    display: block;
+    width: 100%;
+    margin: 0.3rem 0 0;
+    box-sizing: border-box;
+  }
+  #tabla-inventario,
+  #tabla-inventario tbody {
+    display: block;
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+  #tabla-inventario thead { display: none; }
+  #tabla-inventario tr {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    column-gap: 0.55rem;
+    row-gap: 0.5rem;
+    align-items: start;
+    margin: 0 0 0.8rem;
+    padding: 1rem;
+    background: var(--papel);
+    border: 1px solid var(--linea);
+    border-radius: 1rem;
+  }
+  #tabla-inventario tr.marcada {
+    background: #e7f3df;
+    border-color: #b7d7ae;
+  }
+  #tabla-inventario td {
+    display: block;
+    width: auto !important;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+  #tabla-inventario tr.marcada td { background: transparent; }
+  #tabla-inventario td:nth-child(1) { grid-column: 1; grid-row: 1; }
+  #tabla-inventario td:nth-child(2) { grid-column: 2; grid-row: 1; }
+  #tabla-inventario td:nth-child(7) { grid-column: 3; grid-row: 1; }
+  #tabla-inventario td:nth-child(n + 3):nth-child(-n + 6) { grid-column: 1 / -1; }
+  #tabla-inventario .marca-celda { flex-direction: row; }
+  #tabla-inventario .nombre { font-size: 1.05rem; }
+  #tabla-inventario td[data-etiqueta]::before {
+    content: attr(data-etiqueta);
+    display: block;
+    margin-bottom: 0.25rem;
+    color: var(--suave);
+    font-size: 0.75rem;
+  }
+  #tabla-inventario .precios {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: 0.7rem;
+    row-gap: 0.4rem;
+    width: 100%;
+    min-width: 0;
+  }
+  #tabla-inventario .precios > div,
+  #tabla-inventario .precios > div:nth-child(odd),
+  #tabla-inventario .precios > div:nth-child(even) {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.3rem;
+    grid-column: auto;
+    grid-template-columns: none;
+    width: auto;
+    min-width: 0;
+    margin: 0;
+  }
+  #tabla-inventario .precios dt {
+    margin: 0;
+    white-space: nowrap;
+  }
+  #tabla-inventario .precio-valor {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 0.15rem;
+    width: auto;
+    min-width: 0;
+    margin-left: auto;
+  }
+  #tabla-inventario .precio-campo,
+  #tabla-inventario .precio-fijo {
+    width: 3.5rem;
+    min-width: 0;
+    max-width: 3.5rem;
+    flex: none;
+    text-align: right;
+  }
+  #tabla-inventario .proveedores { min-width: 0; width: 100%; }
+  #tabla-inventario .proveedor { flex-wrap: wrap; white-space: normal; }
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .tarjeta-datos { grid-template-columns: 1fr; }
   .filtros {
