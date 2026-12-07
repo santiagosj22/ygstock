@@ -1,0 +1,380 @@
+{% extends "inventario/base.html" %}
+
+{% block titulo %}Facturar{% endblock %}
+
+{% block contenido %}
+  <header class="encabezado">
+    <div>
+      <p class="kicker">Entrega</p>
+      <h1>Facturar</h1>
+      <p class="resumen">No es una factura. Queda la constancia de lo que entregaste para cobrar y abonar.</p>
+    </div>
+    <a class="boton boton-secundario" href="{% url 'inventario:lista' %}{% if carga %}?carga={{ carga }}{% endif %}">Volver al inventario</a>
+  </header>
+
+  <p class="error-precio" id="error-facturar"></p>
+
+  <section class="vacio" id="facturar-vacio" hidden>
+    <h2>No hay equipos para facturar</h2>
+    <p>Selecciona equipos en el inventario y vuelve a Facturar.</p>
+    <a class="boton" href="{% url 'inventario:lista' %}{% if carga %}?carga={{ carga }}{% endif %}">Ir al inventario</a>
+  </section>
+
+  <div class="facturar-pagina" id="facturar-lienzo">
+    <div class="facturar-equipos">
+      <div id="facturar-nuevos"></div>
+      <div id="facturar-carrito"></div>
+      <button class="boton solo-paso" id="facturar-siguiente" type="button">Siguiente</button>
+    </div>
+    <aside class="facturar-cobro">
+      <h2>Cobro</h2>
+      <p class="facturar-total" id="facturar-total">—</p>
+      <p class="resumen" id="facturar-pista">Agrega los equipos para seguir con el cliente.</p>
+      <form class="facturar-form" id="form-facturar" method="post" action="{% url 'inventario:guardar_cuenta' %}">
+        {% csrf_token %}
+        <input type="hidden" name="lineas" id="facturar-lineas">
+        {% if carga %}<input type="hidden" name="carga" value="{{ carga }}">{% endif %}
+        <label class="campo">Cliente
+          <input name="cliente" id="facturar-cliente" maxlength="160" autocomplete="name" required>
+        </label>
+        <label class="campo">Tiempo de pago
+          <select name="plazo" id="facturar-plazo">
+            <option value="contado">Contado</option>
+            <option value="8">8 días</option>
+            <option value="15">15 días</option>
+            <option value="30" selected>30 días</option>
+            <option value="fecha">Otra fecha</option>
+          </select>
+        </label>
+        <label class="campo" id="facturar-fecha-campo" hidden>Fecha de pago
+          <input type="date" name="fecha" id="facturar-fecha">
+        </label>
+        <button class="boton boton-secundario solo-paso" id="facturar-atras" type="button">Atrás</button>
+        <button class="boton" id="facturar-guardar" type="submit" disabled>Guardar entrega</button>
+      </form>
+    </aside>
+  </div>
+
+  <script>
+    const cargaFactura = "{{ carga }}";
+    const claveSeleccion = "seleccionDifusion:" + cargaFactura;
+    const claveCarrito = "carritoFactura";
+    const claveDatos = "datosFactura";
+
+    function leerJson(clave, vacio) {
+      try {
+        const datos = JSON.parse(sessionStorage.getItem(clave) || "");
+        return datos == null ? vacio : datos;
+      } catch (error) {
+        return vacio;
+      }
+    }
+    function leerCarrito() {
+      const datos = leerJson(claveCarrito, []);
+      return Array.isArray(datos) ? datos : [];
+    }
+    function guardarCarrito(lineas) {
+      sessionStorage.setItem(claveCarrito, JSON.stringify(lineas));
+    }
+    function leerSeleccion() {
+      const datos = leerJson(claveSeleccion, []);
+      try {
+        return new Map(Array.isArray(datos) ? datos : []);
+      } catch (error) {
+        return new Map();
+      }
+    }
+    function formatoMiles(valor) {
+      const numero = Number(valor);
+      if (!Number.isFinite(numero)) return "—";
+      const texto = String(Math.abs(Math.round(numero))).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+      return (numero < 0 ? "−" : "") + "$ " + texto;
+    }
+    function productosNuevos() {
+      const enCarrito = new Set(leerCarrito().map(function (linea) { return linea.codigo; }));
+      const nuevos = [];
+      leerSeleccion().forEach(function (ficha, codigo) {
+        if (!codigo || enCarrito.has(codigo)) return;
+        nuevos.push({
+          codigo: codigo,
+          nombre: (ficha && ficha.nombre) || "Equipo",
+          miles: ficha && ficha.miles !== undefined && ficha.miles !== "" ? ficha.miles : "0"
+        });
+      });
+      return nuevos;
+    }
+    function vaciar(nodo) {
+      while (nodo.firstChild) nodo.removeChild(nodo.firstChild);
+    }
+    function campo(etiqueta, control) {
+      const label = document.createElement("label");
+      label.className = "campo";
+      label.appendChild(document.createTextNode(etiqueta));
+      label.appendChild(control);
+      return label;
+    }
+    function dato(etiqueta, texto) {
+      const caja = document.createElement("div");
+      caja.className = "campo";
+      const span = document.createElement("span");
+      span.textContent = etiqueta;
+      const fuerte = document.createElement("strong");
+      fuerte.className = "valor-linea";
+      fuerte.textContent = texto;
+      caja.appendChild(span);
+      caja.appendChild(fuerte);
+      return { caja: caja, fuerte: fuerte };
+    }
+    function renderFacturar() {
+      const cajaNuevos = document.getElementById("facturar-nuevos");
+      const cajaCarrito = document.getElementById("facturar-carrito");
+      const vacio = document.getElementById("facturar-vacio");
+      const lienzo = document.getElementById("facturar-lienzo");
+      const total = document.getElementById("facturar-total");
+      const pista = document.getElementById("facturar-pista");
+      const enviar = document.getElementById("facturar-guardar");
+      const carrito = leerCarrito();
+      const nuevos = productosNuevos();
+      vaciar(cajaNuevos);
+      vaciar(cajaCarrito);
+      if (nuevos.length) {
+        const titulo = document.createElement("h2");
+        titulo.className = "seccion-cartera";
+        titulo.textContent = "Equipos";
+        const nota = document.createElement("p");
+        nota.className = "resumen";
+        nota.textContent = "El precio va en miles, igual que difusión, y puedes cambiarlo.";
+        const lista = document.createElement("div");
+        lista.className = "lista-equipos";
+        nuevos.forEach(function (item) {
+          const bloque = document.createElement("article");
+          bloque.className = "equipo-factura equipo-nuevo";
+          bloque.dataset.codigo = item.codigo;
+          const nombre = document.createElement("p");
+          nombre.className = "nombre";
+          nombre.textContent = item.nombre;
+          const inputPrecio = document.createElement("input");
+          inputPrecio.type = "number";
+          inputPrecio.step = "1";
+          inputPrecio.inputMode = "decimal";
+          inputPrecio.value = String(item.miles);
+          inputPrecio.className = "facturar-precio";
+          inputPrecio.setAttribute("aria-label", "Precio de " + item.nombre);
+          const input = document.createElement("input");
+          input.type = "number";
+          input.step = "1";
+          input.inputMode = "numeric";
+          input.value = "1";
+          input.className = "facturar-cantidad";
+          input.setAttribute("aria-label", "Cantidad de " + item.nombre);
+          bloque.appendChild(nombre);
+          bloque.appendChild(campo("Precio", inputPrecio));
+          bloque.appendChild(campo("Cantidad", input));
+          lista.appendChild(bloque);
+        });
+        const agregar = document.createElement("button");
+        agregar.type = "button";
+        agregar.className = "boton";
+        agregar.id = "agregar-carrito";
+        agregar.textContent = "Agregar a la entrega";
+        agregar.addEventListener("click", agregarNuevos);
+        cajaNuevos.appendChild(titulo);
+        cajaNuevos.appendChild(nota);
+        cajaNuevos.appendChild(lista);
+        cajaNuevos.appendChild(agregar);
+      }
+      if (carrito.length) {
+        const titulo = document.createElement("h2");
+        titulo.className = "seccion-cartera";
+        titulo.textContent = "Entrega";
+        const nota = document.createElement("p");
+        nota.className = "resumen";
+        nota.textContent = "El precio se edita en miles, igual que difusión.";
+        const lista = document.createElement("div");
+        lista.className = "lista-equipos";
+        carrito.forEach(function (linea, indice) {
+          const bloque = document.createElement("article");
+          bloque.className = "equipo-factura";
+          const nombre = document.createElement("p");
+          nombre.className = "nombre";
+          nombre.textContent = linea.nombre;
+          const inputCantidad = document.createElement("input");
+          inputCantidad.type = "number";
+          inputCantidad.step = "1";
+          inputCantidad.inputMode = "numeric";
+          inputCantidad.value = String(linea.cantidad);
+          inputCantidad.setAttribute("aria-label", "Cantidad de " + linea.nombre);
+          const inputPrecio = document.createElement("input");
+          inputPrecio.type = "number";
+          inputPrecio.step = "1";
+          inputPrecio.inputMode = "decimal";
+          inputPrecio.value = String(linea.precio);
+          inputPrecio.setAttribute("aria-label", "Precio de " + linea.nombre);
+          const subtotal = dato("Subtotal", formatoMiles(Number(linea.precio) * Number(linea.cantidad)));
+          function guardarLinea() {
+            const lineas = leerCarrito();
+            if (!lineas[indice]) return;
+            let nuevaCantidad = parseInt(inputCantidad.value, 10);
+            const nuevoPrecio = Number(inputPrecio.value);
+            if (!Number.isFinite(nuevoPrecio)) {
+              inputPrecio.value = String(lineas[indice].precio);
+              return;
+            }
+            if (!nuevaCantidad || nuevaCantidad < 1) nuevaCantidad = lineas[indice].cantidad;
+            inputCantidad.value = String(nuevaCantidad);
+            lineas[indice].cantidad = nuevaCantidad;
+            lineas[indice].precio = nuevoPrecio;
+            guardarCarrito(lineas);
+            subtotal.fuerte.textContent = formatoMiles(nuevoPrecio * nuevaCantidad);
+            pintarTotal();
+          }
+          inputCantidad.addEventListener("change", guardarLinea);
+          inputPrecio.addEventListener("change", guardarLinea);
+          const quitar = document.createElement("button");
+          quitar.type = "button";
+          quitar.className = "boton boton-secundario";
+          quitar.textContent = "Quitar";
+          quitar.addEventListener("click", function () {
+            const lineas = leerCarrito();
+            lineas.splice(indice, 1);
+            guardarCarrito(lineas);
+            renderFacturar();
+          });
+          bloque.appendChild(nombre);
+          bloque.appendChild(campo("Cantidad", inputCantidad));
+          bloque.appendChild(campo("Precio", inputPrecio));
+          bloque.appendChild(subtotal.caja);
+          bloque.appendChild(quitar);
+          lista.appendChild(bloque);
+        });
+        cajaCarrito.appendChild(titulo);
+        cajaCarrito.appendChild(nota);
+        cajaCarrito.appendChild(lista);
+      }
+      pintarTotal();
+      if (enviar) enviar.disabled = carrito.length === 0;
+      if (pista) pista.hidden = carrito.length > 0;
+      const hayTrabajo = carrito.length > 0 || nuevos.length > 0;
+      if (vacio) vacio.hidden = hayTrabajo;
+      if (lienzo) lienzo.hidden = !hayTrabajo;
+      function pintarTotal() {
+        if (!total) return;
+        const suma = leerCarrito().reduce(function (acum, linea) {
+          return acum + Number(linea.precio) * Number(linea.cantidad);
+        }, 0);
+        total.textContent = leerCarrito().length ? formatoMiles(suma) : "—";
+      }
+    }
+    function agregarNuevos() {
+      const error = document.getElementById("error-facturar");
+      const carrito = leerCarrito();
+      const codigos = new Set(carrito.map(function (linea) { return linea.codigo; }));
+      const seleccion = leerSeleccion();
+      document.querySelectorAll(".equipo-nuevo").forEach(function (bloque) {
+        const input = bloque.querySelector(".facturar-cantidad");
+        const inputPrecio = bloque.querySelector(".facturar-precio");
+        if (!input) return;
+        let cantidad = parseInt(input.value, 10);
+        if (!cantidad || cantidad < 1) cantidad = 1;
+        const codigo = input.dataset.codigo || bloque.dataset.codigo;
+        const ficha = seleccion.get(codigo) || {};
+        if (!ficha.nombre || codigos.has(codigo)) return;
+        const escrito = inputPrecio ? Number(inputPrecio.value) : Number(ficha.miles);
+        const respaldo = Number(ficha.miles);
+        carrito.push({
+          codigo: codigo,
+          nombre: ficha.nombre,
+          cantidad: cantidad,
+          precio: Number.isFinite(escrito) ? escrito : (Number.isFinite(respaldo) ? respaldo : 0)
+        });
+        codigos.add(codigo);
+      });
+      if (error) error.textContent = "";
+      guardarCarrito(carrito);
+      renderFacturar();
+    }
+    function esMovil() {
+      return window.matchMedia("(max-width: 860px)").matches;
+    }
+    function textoGuardar() {
+      const enviar = document.getElementById("facturar-guardar");
+      if (enviar) enviar.textContent = esMovil() ? "Finalizar" : "Guardar entrega";
+    }
+    function irACobro() {
+      agregarNuevos();
+      const error = document.getElementById("error-facturar");
+      if (!leerCarrito().length) {
+        if (error) error.textContent = "Agrega equipos a la entrega.";
+        return;
+      }
+      if (error) error.textContent = "";
+      const lienzo = document.getElementById("facturar-lienzo");
+      if (lienzo) lienzo.classList.add("paso-cobro");
+      window.scrollTo(0, 0);
+    }
+    function irAEquipos() {
+      const lienzo = document.getElementById("facturar-lienzo");
+      if (lienzo) lienzo.classList.remove("paso-cobro");
+      window.scrollTo(0, 0);
+    }
+    const plazoFactura = document.getElementById("facturar-plazo");
+    const fechaFactura = document.getElementById("facturar-fecha-campo");
+    const clienteFactura = document.getElementById("facturar-cliente");
+    const fechaInput = document.getElementById("facturar-fecha");
+    function mostrarFecha() {
+      const otra = plazoFactura && plazoFactura.value === "fecha";
+      if (fechaFactura) fechaFactura.hidden = !otra;
+      if (fechaInput) fechaInput.required = !!otra;
+    }
+    function guardarDatos() {
+      sessionStorage.setItem(claveDatos, JSON.stringify({
+        cliente: clienteFactura ? clienteFactura.value : "",
+        plazo: plazoFactura ? plazoFactura.value : "30",
+        fecha: fechaInput ? fechaInput.value : ""
+      }));
+    }
+    function restaurarDatos() {
+      const datos = leerJson(claveDatos, {});
+      if (!datos || typeof datos !== "object") return;
+      if (clienteFactura && datos.cliente) clienteFactura.value = datos.cliente;
+      if (plazoFactura && datos.plazo) plazoFactura.value = datos.plazo;
+      if (fechaInput && datos.fecha) fechaInput.value = datos.fecha;
+      mostrarFecha();
+    }
+    if (plazoFactura) plazoFactura.addEventListener("change", function () { mostrarFecha(); guardarDatos(); });
+    if (clienteFactura) clienteFactura.addEventListener("input", guardarDatos);
+    if (fechaInput) fechaInput.addEventListener("change", guardarDatos);
+    const formFacturar = document.getElementById("form-facturar");
+    if (formFacturar) {
+      formFacturar.addEventListener("submit", function (evento) {
+        const lineas = leerCarrito();
+        const error = document.getElementById("error-facturar");
+        if (!lineas.length) {
+          evento.preventDefault();
+          if (error) error.textContent = "Agrega equipos a la entrega.";
+          return;
+        }
+        if (!clienteFactura || !clienteFactura.value.trim()) {
+          evento.preventDefault();
+          if (error) error.textContent = "Escribe el nombre del cliente.";
+          return;
+        }
+        if (plazoFactura && plazoFactura.value === "fecha" && fechaInput && !fechaInput.value) {
+          evento.preventDefault();
+          if (error) error.textContent = "Elige la fecha de pago.";
+          return;
+        }
+        document.getElementById("facturar-lineas").value = JSON.stringify(lineas);
+        guardarDatos();
+      });
+    }
+    const botonSiguiente = document.getElementById("facturar-siguiente");
+    const botonAtras = document.getElementById("facturar-atras");
+    if (botonSiguiente) botonSiguiente.addEventListener("click", irACobro);
+    if (botonAtras) botonAtras.addEventListener("click", irAEquipos);
+    textoGuardar();
+    window.matchMedia("(max-width: 860px)").addEventListener("change", textoGuardar);
+    restaurarDatos();
+    renderFacturar();
+  </script>
+{% endblock %}

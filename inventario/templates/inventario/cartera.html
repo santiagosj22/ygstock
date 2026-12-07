@@ -1,0 +1,38 @@
+{% extends "inventario/base.html" %}
+{% load inventario_extras %}
+
+{% block titulo %}Cartera{% endblock %}
+
+{% block contenido %}
+  <header class="encabezado">
+    <div>
+      <p class="kicker">Lo que te deben</p>
+      <h1>Cartera</h1>
+      <p class="resumen">Cada entrega queda como constancia. Desde aquí ves el saldo y registras los abonos.</p>
+    </div>
+  </header>
+
+  <form class="busqueda" method="get">
+    <label class="campo campo-buscar">Cliente
+      <input type="search" name="q" value="{{ q }}" placeholder="Nombre del cliente">
+    </label>
+    <button class="boton" type="submit">Buscar</button>
+  </form>
+
+  {% if not pendientes and not pagadas %}
+    <section class="vacio">
+      <h2>No hay cuentas{% if q %} para esa búsqueda{% endif %}</h2>
+      <p>En inventario, marca los equipos y pulsa Facturar para dejar constancia de una entrega.</p>
+      <a class="boton" href="{% url 'inventario:lista' %}">Ir al inventario</a>
+    </section>
+  {% else %}
+    {% if pendientes %}
+      <h2 class="seccion-cartera">Pendientes</h2>
+      {% include "inventario/_cuentas.html" with cuentas=pendientes %}
+    {% endif %}
+    {% if pagadas %}
+      <h2 class="seccion-cartera">Pagadas</h2>
+      {% include "inventario/_cuentas.html" with cuentas=pagadas %}
+    {% endif %}
+  {% endif %}
+{% endblock %}

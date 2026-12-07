@@ -9,7 +9,15 @@ from openpyxl import Workbook, load_workbook
 
 from inventario.baratech import cotizaciones, precio_sugerido, promedio_diferencia, usar_catalogo
 from inventario.carga import depurar_cargas, importar_excel
-from inventario.models import CotizacionProveedor, ItemInventario, OfertaBaratech, PrecioReferencia
+from inventario.models import (
+    Abono,
+    CotizacionProveedor,
+    CuentaCobro,
+    ItemInventario,
+    OfertaBaratech,
+    PlantillaMensaje,
+    PrecioReferencia,
+)
 from inventario.parser import parse_descripcion
 from inventario.templatetags.inventario_extras import peso, punto_color
 
@@ -305,8 +313,9 @@ class CargaTests(TestCase):
         )
         respuesta = self.client.get("/")
         self.assertEqual(respuesta.status_code, 200)
-        self.assertContains(respuesta, "solo-escritorio")
-        self.assertContains(respuesta, "solo-movil")
+        self.assertContains(respuesta, 'id="tabla-inventario"')
+        self.assertContains(respuesta, "datatables.min.js")
+        self.assertEqual(respuesta.content.decode().count('class="marcar"'), 1)
         self.assertContains(respuesta, "iPhone 15")
         self.assertContains(respuesta, 'aria-label="Rosa"')
         self.assertContains(respuesta, 'class="punto"')
@@ -436,7 +445,7 @@ class CargaTests(TestCase):
         self.assertEqual(respuesta.status_code, 302)
         pagina = self.client.get("/")
         self.assertContains(pagina, 'class="precio-fijo">1100<')
-        self.assertContains(pagina, 'class="precio-fijo">1122<')
+        self.assertContains(pagina, 'data-campo="difusion" value="1122"')
         self.assertContains(pagina, 'class="precio-fijo">1200<')
 
     def test_editar_el_margen_recalcula_difusion_y_renta(self):
@@ -486,7 +495,7 @@ class CargaTests(TestCase):
         self.assertFalse(PrecioReferencia.objects.filter(codigo="0002").exists())
         pagina = self.client.get("/?clase=Exhibición")
         self.assertContains(pagina, "Aplicar a la vista")
-        self.assertContains(pagina, 'class="precio-fijo">1102<')
+        self.assertContains(pagina, 'data-campo="difusion" value="1102"')
         self.assertContains(pagina, 'class="precio-fijo">1020<')
 
     def test_el_filtro_de_equipos_agrupa_el_modelo_sin_caracteristicas(self):
@@ -512,6 +521,31 @@ class CargaTests(TestCase):
         self.assertContains(solo, 'data-fila="0004"')
         self.assertNotContains(solo, 'data-fila="0002"')
         self.assertNotContains(solo, 'data-fila="0003"')
+
+    def test_la_tabla_de_equipos_usa_datatables(self):
+        filas = [
+            (
+                f"{indice:04d}",
+                f"Equipo {indice:02d}",
+                "CELULAR APPLE IPHONE 15 5G 6+128GB E-SIM AZUL NUEVO",
+                "CELULARES",
+                "4-MONTERREY",
+                1000,
+                1,
+            )
+            for indice in range(1, 26)
+        ]
+        importar_excel(_excel(filas, "2026-11-24 7:38 pm", "informe.xlsx"))
+        pagina = self.client.get("/")
+        html = pagina.content.decode()
+        self.assertContains(pagina, 'id="tabla-inventario"')
+        self.assertContains(pagina, "datatables.min.js")
+        self.assertContains(pagina, "Mostrar _MENU_ equipos")
+        self.assertContains(pagina, ">Facturar<")
+        self.assertContains(pagina, 'data-fila="0001"')
+        self.assertContains(pagina, 'data-fila="0021"')
+        self.assertNotContains(pagina, 'name="por_pagina"')
+        self.assertEqual(html.count('class="marcar"'), 25)
 
     def test_margen_renta_y_difusion_pueden_ser_negativos(self):
         importar_excel(
@@ -718,6 +752,149 @@ class BaratechTests(TestCase):
         self.assertTrue(cruce.json()["terminado"])
         self.assertEqual(cruce.json()["mensaje"], "Se cruzó 1 producto del corte 24/11/2026 19:38.")
         self.assertFalse(CotizacionProveedor.objects.filter(proveedor="Viejo").exists())
+
+
+class MensajeTests(TestCase):
+    def test_hay_cuatro_plantillas_y_se_puede_elegir_cual_aplicar(self):
+        self.assertEqual(PlantillaMensaje.objects.count(), 4)
+        nombres = set(PlantillaMensaje.objects.values_list("nombre", flat=True))
+        self.assertEqual(
+            nombres,
+            {"iPhones mayoristas", "Listado general", "Equipos usados", "Cierre iQlick"},
+        )
+        self.assertTrue(PlantillaMensaje.objects.get(nombre="iPhones mayoristas").aplicada)
+        self.assertTrue(PlantillaMensaje.objects.get(nombre="Cierre iQlick").aplicada)
+        pagina = self.client.get("/mensajes/")
+        self.assertContains(pagina, "iPhones mayoristas")
+        self.assertContains(pagina, "Nueva plantilla")
+        self.assertContains(pagina, 'class="suiche suiche-on"')
+        self.assertContains(pagina, ">Estado<")
+        inventario = self.client.get("/")
+        self.assertEqual(inventario.status_code, 302 if inventario.status_code == 302 else 200)
+        crear = self.client.post(
+            "/mensajes/nueva/",
+            {"nombre": "Promo semana", "tipo": "encabezado", "mensaje": "Hola mayoristas", "aplicar": "1"},
+        )
+        self.assertRedirects(crear, "/mensajes/")
+        promo = PlantillaMensaje.objects.get(nombre="Promo semana")
+        self.assertTrue(promo.aplicada)
+        self.assertFalse(PlantillaMensaje.objects.get(nombre="iPhones mayoristas").aplicada)
+        self.assertTrue(PlantillaMensaje.objects.get(nombre="Cierre iQlick").aplicada)
+        editar = self.client.post(
+            f"/mensajes/{promo.pk}/",
+            {"nombre": "Promo semana", "tipo": "encabezado", "mensaje": "Hola de nuevo"},
+        )
+        self.assertRedirects(editar, "/mensajes/")
+        promo.refresh_from_db()
+        self.assertEqual(promo.mensaje, "Hola de nuevo")
+        self.assertFalse(promo.aplicada)
+        self.client.post(f"/mensajes/{promo.pk}/eliminar/")
+        self.assertFalse(PlantillaMensaje.objects.filter(nombre="Promo semana").exists())
+
+    def test_el_inventario_ofrece_seleccionar_la_plantilla(self):
+        importar_excel(
+            _excel(
+                [("0001", "iPhone", "CELULAR APPLE IPHONE 15 5G 6+128GB E-SIM AZUL NUEVO", "CELULARES", "4-MONTERREY", 1000, 1)],
+                "2026-11-24 7:38 pm",
+                "informe.xlsx",
+            )
+        )
+        pagina = self.client.get("/")
+        html = pagina.content.decode()
+        cabecera = html.split("</header>", 1)[0]
+        self.assertIn('href="/mensajes/"', cabecera)
+        self.assertIn("Mensajes", cabecera)
+        self.assertContains(pagina, "Seleccionar mensaje")
+        self.assertContains(pagina, "iPhones mayoristas")
+        self.assertContains(pagina, "Listado general")
+        self.assertContains(pagina, "Equipos usados")
+        barra = html.split('id="barra-difusion"', 1)[1].split("</div>", 1)[0]
+        self.assertIn(">Mensaje<", barra)
+        self.assertIn(">Facturar<", barra)
+        self.assertIn("/facturar/?carga=", barra)
+        self.assertNotContains(pagina, "panel-carrito")
+        acciones = html.split('class="acciones-lista"', 1)[1].split("</div>", 1)[0]
+        self.assertNotIn(">Mensajes<", acciones)
+        self.assertNotIn("abrir-facturar", acciones)
+        usados = PlantillaMensaje.objects.get(nombre="Equipos usados")
+        self.client.post(f"/mensajes/{usados.pk}/estado/", {})
+        usados.refresh_from_db()
+        self.assertFalse(usados.activa)
+        self.assertNotContains(self.client.get("/"), "Equipos usados")
+        iphones = PlantillaMensaje.objects.get(nombre="iPhones mayoristas")
+        self.client.post(f"/mensajes/{iphones.pk}/estado/", {})
+        iphones.refresh_from_db()
+        self.assertFalse(iphones.activa)
+        self.assertFalse(iphones.aplicada)
+        self.assertNotContains(self.client.get("/"), "iPhones mayoristas")
+
+
+class CarteraTests(TestCase):
+    def test_facturar_guarda_la_entrega_y_el_abono_no_pasa_del_saldo(self):
+        import json
+
+        respuesta = self.client.post(
+            "/cartera/guardar/",
+            {
+                "cliente": "Juan Pérez",
+                "plazo": "8",
+                "lineas": json.dumps(
+                    [{"codigo": "0001", "nombre": "iPhone 15", "cantidad": 2, "precio": "1140"}]
+                ),
+            },
+        )
+        cuenta = CuentaCobro.objects.prefetch_related("lineas", "abonos").get()
+        self.assertEqual(cuenta.cliente, "Juan Pérez")
+        self.assertEqual(cuenta.plazo, "8 días")
+        self.assertEqual(cuenta.total, Decimal("2280000.00"))
+        self.assertEqual(cuenta.saldo, Decimal("2280000.00"))
+        self.assertRedirects(respuesta, f"/cartera/{cuenta.pk}/?guardada=1")
+        listado = self.client.get("/cartera/")
+        self.assertContains(listado, "Juan Pérez")
+        self.assertContains(listado, "Pendiente")
+        abono = self.client.post(
+            f"/cartera/{cuenta.pk}/abonar/",
+            {"valor": "1000", "nota": "primer abono"},
+        )
+        self.assertEqual(abono.status_code, 302)
+        cuenta = CuentaCobro.objects.prefetch_related("lineas", "abonos").get()
+        self.assertEqual(cuenta.pagado, Decimal("1000000.00"))
+        self.assertEqual(cuenta.saldo, Decimal("1280000.00"))
+        self.client.post(f"/cartera/{cuenta.pk}/abonar/", {"valor": "2000"})
+        self.client.post(f"/cartera/{cuenta.pk}/abonar/", {"valor": "0"})
+        self.assertEqual(Abono.objects.count(), 1)
+        detalle = self.client.get(f"/cartera/{cuenta.pk}/")
+        self.assertContains(detalle, "primer abono")
+        self.assertContains(detalle, "iPhone 15")
+        vacio = self.client.post("/cartera/guardar/", {"cliente": "", "plazo": "contado", "lineas": "[]"})
+        self.assertEqual(vacio.status_code, 302)
+        self.assertEqual(CuentaCobro.objects.count(), 1)
+
+    def test_un_precio_negativo_queda_en_la_cuenta(self):
+        import json
+
+        self.client.post(
+            "/cartera/guardar/",
+            {
+                "cliente": "Salida de stock",
+                "plazo": "contado",
+                "lineas": json.dumps(
+                    [{"codigo": "9", "nombre": "Equipo parado", "cantidad": 1, "precio": "-10"}]
+                ),
+            },
+        )
+        cuenta = CuentaCobro.objects.prefetch_related("lineas").get()
+        self.assertEqual(cuenta.lineas.get().precio, Decimal("-10000.00"))
+        self.assertEqual(cuenta.saldo, Decimal("-10000.00"))
+        self.assertEqual(cuenta.estado, "Pagada")
+
+    def test_facturar_abre_una_pantalla(self):
+        pagina = self.client.get("/facturar/?carga=3")
+        self.assertContains(pagina, "Guardar entrega")
+        self.assertContains(pagina, "Tiempo de pago")
+        self.assertContains(pagina, 'name="carga" value="3"')
+        self.assertContains(pagina, "Volver al inventario")
+        self.assertNotContains(pagina, "panel-carrito")
 
 
 def _excel(filas, fecha, nombre):

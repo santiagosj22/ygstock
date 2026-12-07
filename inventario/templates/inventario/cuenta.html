@@ -1,0 +1,98 @@
+{% extends "inventario/base.html" %}
+{% load inventario_extras %}
+
+{% block titulo %}{{ cuenta.cliente }}{% endblock %}
+
+{% block contenido %}
+  <header class="encabezado">
+    <div>
+      <p class="kicker">{{ cuenta.estado }} · vence {{ cuenta.vence_el|date:"d/m/Y" }}</p>
+      <h1>{{ cuenta.cliente }}</h1>
+      <p class="resumen">{{ cuenta.plazo }}. Entregado el {{ cuenta.creada_en|date:"d/m/Y H:i" }}. Esto no es una factura: es la constancia de lo entregado y de lo que va pagando.</p>
+    </div>
+    <a class="boton boton-secundario" href="{% url 'inventario:cartera' %}">Volver a cartera</a>
+  </header>
+
+  <section class="stats">
+    <div class="stat"><span>Total</span><strong>{{ cuenta.total|peso }}</strong></div>
+    <div class="stat"><span>Pagado</span><strong>{{ cuenta.pagado|peso }}</strong></div>
+    <div class="stat"><span>Saldo</span><strong>{{ cuenta.saldo|peso }}</strong></div>
+  </section>
+
+  <h2 class="seccion-cartera">Entregado</h2>
+  <div class="tabla-wrap">
+    <table class="tabla">
+      <thead>
+        <tr>
+          <th>Equipo</th>
+          <th class="num">Cantidad</th>
+          <th class="num">Precio</th>
+          <th class="num">Subtotal</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for linea in cuenta.lineas.all %}
+          <tr>
+            <td>
+              {{ linea.nombre }}
+              {% if linea.codigo %}<span class="codigo">{{ linea.codigo }}</span>{% endif %}
+            </td>
+            <td class="num">{{ linea.cantidad }}</td>
+            <td class="num">{{ linea.precio|peso }}</td>
+            <td class="num">{{ linea.subtotal|peso }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <h2 class="seccion-cartera">Abonos</h2>
+  {% if cuenta.saldo > 0 %}
+    <form class="busqueda" method="post" action="{% url 'inventario:abonar' cuenta.pk %}">
+      {% csrf_token %}
+      <label class="campo campo-corto">Abono
+        <input name="valor" type="number" step="1" inputmode="numeric" required placeholder="1000">
+      </label>
+      <label class="campo campo-corto">Fecha
+        <input name="fecha" type="date" value="{{ hoy }}" required>
+      </label>
+      <label class="campo campo-buscar">Nota
+        <input name="nota" maxlength="200" placeholder="Opcional">
+      </label>
+      <button class="boton" type="submit">Registrar abono</button>
+    </form>
+    <p class="resumen">El valor va en miles, igual que difusión. 1000 es un abono de $ 1.000 y no puede pasar el saldo.</p>
+  {% else %}
+    <p class="resumen">Esta cuenta ya quedó saldada.</p>
+  {% endif %}
+
+  {% if cuenta.abonos.all %}
+    <div class="tabla-wrap">
+      <table class="tabla">
+        <thead>
+          <tr>
+            <th>Fecha</th>
+            <th class="num">Valor</th>
+            <th>Nota</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for abono in cuenta.abonos.all %}
+            <tr>
+              <td>{{ abono.fecha|date:"d/m/Y" }}</td>
+              <td class="num">{{ abono.valor|peso }}</td>
+              <td>{{ abono.nota|default:"—" }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+
+  {% if guardada %}
+    <script>
+      sessionStorage.removeItem("carritoFactura");
+      sessionStorage.removeItem("datosFactura");
+    </script>
+  {% endif %}
+{% endblock %}

@@ -1,6 +1,7 @@
 from decimal import Decimal
 
 from django.db import models
+from django.utils import timezone
 
 
 class MargenVenta(models.Model):
@@ -155,3 +156,98 @@ class CotizacionProveedor(models.Model):
 
     def __str__(self):
         return f"{self.codigo} · {self.proveedor}"
+
+
+class CuentaCobro(models.Model):
+    """Constancia de lo entregado a un cliente. No es una factura legal."""
+
+    cliente = models.CharField(max_length=160)
+    plazo = models.CharField(max_length=40)
+    vence_el = models.DateField()
+    creada_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["vence_el", "-id"]
+        verbose_name = "cuenta por cobrar"
+        verbose_name_plural = "cuentas por cobrar"
+
+    def __str__(self):
+        return f"{self.cliente} · {self.vence_el:%Y-%m-%d}"
+
+    @property
+    def total(self):
+        return sum((linea.subtotal for linea in self.lineas.all()), Decimal("0"))
+
+    @property
+    def pagado(self):
+        return sum((abono.valor for abono in self.abonos.all()), Decimal("0"))
+
+    @property
+    def saldo(self):
+        return (self.total - self.pagado).quantize(Decimal("0.01"))
+
+    @property
+    def estado(self):
+        if self.saldo <= 0:
+            return "Pagada"
+        if self.vence_el < timezone.localdate():
+            return "Vencida"
+        return "Pendiente"
+
+
+class LineaCobro(models.Model):
+    cuenta = models.ForeignKey(CuentaCobro, on_delete=models.CASCADE, related_name="lineas")
+    codigo = models.CharField(max_length=64, blank=True)
+    nombre = models.CharField(max_length=500)
+    cantidad = models.PositiveIntegerField()
+    precio = models.DecimalField(max_digits=14, decimal_places=2)
+
+    class Meta:
+        ordering = ["id"]
+        verbose_name = "equipo entregado"
+        verbose_name_plural = "equipos entregados"
+
+    def __str__(self):
+        return f"{self.cantidad} × {self.nombre}"
+
+    @property
+    def subtotal(self):
+        return (self.precio * self.cantidad).quantize(Decimal("0.01"))
+
+
+class PlantillaMensaje(models.Model):
+    """Texto que se pone al armar el mensaje de difusión."""
+
+    class Tipo(models.TextChoices):
+        ENCABEZADO = "encabezado", "Encabezado"
+        CIERRE = "cierre", "Cierre"
+
+    nombre = models.CharField(max_length=120)
+    tipo = models.CharField(max_length=20, choices=Tipo.choices)
+    mensaje = models.TextField()
+    activa = models.BooleanField(default=True)
+    aplicada = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["tipo", "nombre", "id"]
+        verbose_name = "plantilla de mensaje"
+        verbose_name_plural = "plantillas de mensaje"
+
+    def __str__(self):
+        return self.nombre
+
+
+class Abono(models.Model):
+    cuenta = models.ForeignKey(CuentaCobro, on_delete=models.CASCADE, related_name="abonos")
+    valor = models.DecimalField(max_digits=14, decimal_places=2)
+    nota = models.CharField(max_length=200, blank=True)
+    fecha = models.DateField()
+    creado_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-fecha", "-id"]
+        verbose_name = "abono"
+        verbose_name_plural = "abonos"
+
+    def __str__(self):
+        return f"{self.fecha:%Y-%m-%d} · {self.valor}"

@@ -1,0 +1,37 @@
+{% extends "inventario/base.html" %}
+
+{% block titulo %}{% if plantilla.pk %}Editar mensaje{% else %}Nueva plantilla{% endif %}{% endblock %}
+
+{% block contenido %}
+  <header class="encabezado">
+    <div>
+      <p class="kicker">Plantillas de difusión</p>
+      <h1>{% if plantilla.pk %}Editar mensaje{% else %}Nueva plantilla{% endif %}</h1>
+    </div>
+    <a class="boton boton-secundario" href="{% url 'inventario:mensajes' %}">Volver</a>
+  </header>
+
+  <form class="formulario-mensaje" method="post">
+    {% csrf_token %}
+    {% if error %}<p class="error-precio">{{ error }}</p>{% endif %}
+    <label class="campo">Nombre
+      <input name="nombre" maxlength="120" required value="{{ plantilla.nombre }}">
+    </label>
+    <label class="campo">Tipo
+      <select name="tipo" required>
+        {% for valor, etiqueta in tipos %}
+          <option value="{{ valor }}" {% if plantilla.tipo == valor %}selected{% endif %}>{{ etiqueta }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="campo">Mensaje
+      <textarea name="mensaje" rows="12" required>{{ plantilla.mensaje }}</textarea>
+    </label>
+    <p class="resumen">En un encabezado, {aviso} se cambia por el texto de la clase cuando todos los equipos seleccionados son de la misma. En un cierre, {cierre} hace lo mismo con la frase final.</p>
+    <label class="check-linea">
+      <input type="checkbox" name="aplicar" value="1" {% if plantilla.aplicada %}checked{% endif %}>
+      Aplicar esta plantilla
+    </label>
+    <button class="boton" type="submit">Guardar</button>
+  </form>
+{% endblock %}

@@ -5,6 +5,7 @@
 
 {% block extra_css %}
   <link rel="stylesheet" href="{% static 'inventario/select2.min.css' %}">
+  <link rel="stylesheet" href="{% static 'inventario/datatables.min.css' %}">
 {% endblock %}
 
 {% block contenido %}
@@ -93,8 +94,8 @@
         {% csrf_token %}
         <input type="hidden" name="siguiente" value="{{ request.get_full_path }}">
         <p class="resumen">
-          {% if hay_filtros %}
-            Margen para los {{ filtrados }} productos de esta vista, en todas las páginas. Reemplaza el margen que ya tuviera cada uno.
+            {% if hay_filtros %}
+            Margen para los {{ filtrados }} productos de esta vista. Reemplaza el margen que ya tuviera cada uno.
           {% else %}
             Sin filtros, el margen se aplica a los {{ filtrados }} productos del corte. Reemplaza el margen que ya tuviera cada uno.
           {% endif %}
@@ -169,11 +170,11 @@
       </div>
     </form>
 
-    {% if pagina.paginator.count %}
-      <p class="conteo">{{ pagina.paginator.count }} referencia{{ pagina.paginator.count|pluralize }}</p>
+    {% if referencias %}
+      <p class="conteo">{{ referencias|length }} referencia{{ referencias|length|pluralize }}</p>
 
-      <div class="tabla-wrap solo-escritorio">
-        <table class="tabla">
+      <div class="tabla-wrap">
+        <table class="tabla" id="tabla-inventario">
           <thead>
             <tr>
               <th class="col-check"><input id="marcar-todo" type="checkbox" aria-label="Seleccionar esta página"></th>
@@ -186,7 +187,7 @@
             </tr>
           </thead>
           <tbody>
-            {% for item in pagina %}
+            {% for item in referencias %}
               <tr class="{% if item.marcado %}marcada{% endif %}" data-fila="{{ item.codigo }}">
                 <td>
                   <div class="marca-celda">
@@ -209,44 +210,10 @@
         </table>
       </div>
 
-      <div class="tarjetas solo-movil">
-        {% for item in pagina %}
-          <article class="tarjeta{% if item.marcado %} marcada{% endif %}" data-fila="{{ item.codigo }}">
-            <div class="tarjeta-tope">
-              <div class="marca-celda">
-                {% include "inventario/_check.html" %}
-                {% include "inventario/_marcar.html" %}
-              </div>
-              <div class="tarjeta-titulo">
-                <a class="nombre" href="{% url 'inventario:historial' item.codigo %}?carga={{ carga.pk }}">{{ item.nombre }}</a>
-                {% include "inventario/_codigo.html" with codigo=item.codigo %}
-              </div>
-              {% include "inventario/_existencia.html" %}
-            </div>
-            {% include "inventario/_ficha.html" %}
-            {% include "inventario/_sedes.html" %}
-            {% include "inventario/_proveedores.html" with etiqueta=True %}
-            {% include "inventario/_precios.html" %}
-            <button class="boton boton-secundario editar-precios" type="button" data-codigo="{{ item.codigo }}" data-nombre="{{ item.nombre }}">Editar precios</button>
-          </article>
-        {% endfor %}
-      </div>
-
-      {% if pagina.paginator.num_pages > 1 %}
-        <nav class="paginacion" aria-label="Páginas">
-          {% if pagina.has_previous %}
-            <a class="boton boton-secundario" href="?{% if consulta %}{{ consulta }}&{% endif %}page={{ pagina.previous_page_number }}">Anterior</a>
-          {% endif %}
-          <span>Página {{ pagina.number }} de {{ pagina.paginator.num_pages }}</span>
-          {% if pagina.has_next %}
-            <a class="boton boton-secundario" href="?{% if consulta %}{{ consulta }}&{% endif %}page={{ pagina.next_page_number }}">Siguiente</a>
-          {% endif %}
-        </nav>
-      {% endif %}
-
       <div class="barra-difusion" id="barra-difusion">
         <span id="conteo-difusion">0 seleccionados</span>
         <button class="boton" id="abrir-mensaje" type="button">Mensaje</button>
+        <a class="boton" id="abrir-facturar" href="{% url 'inventario:facturar' %}?carga={{ carga.pk }}">Facturar</a>
       </div>
       <aside class="panel-lateral" id="mensaje">
         <div class="panel-tope">
@@ -256,7 +223,9 @@
         <div class="agrupar" role="group" aria-label="Cómo agrupar el listado">
           <button class="boton boton-secundario activo" id="agrupar-referencia" type="button" aria-pressed="true">Agrupar por referencia</button>
           <button class="boton boton-secundario" id="agrupar-clase" type="button" aria-pressed="false">Agrupar por clase</button>
+          <button class="boton boton-secundario agrupar-completo" id="seleccionar-mensaje" type="button" aria-expanded="false">Seleccionar mensaje</button>
         </div>
+        <div class="lista-plantillas" id="lista-plantillas" hidden></div>
         <textarea class="texto-mensaje" id="texto-mensaje" rows="14" aria-label="Mensaje de difusión"></textarea>
         <a class="boton boton-whatsapp" id="enviar-whatsapp" target="_blank" rel="noopener">WhatsApp</a>
       </aside>
@@ -286,9 +255,11 @@
       </section>
     {% endif %}
 
-    <script src="{% static 'inventario/mensaje.js' %}?v=3"></script>
+    <script src="{% static 'inventario/mensaje.js' %}?v=4"></script>
+    {{ plantillas|json_script:"plantillas-mensaje" }}
     <script src="{% static 'inventario/jquery.min.js' %}"></script>
     <script src="{% static 'inventario/select2.min.js' %}"></script>
+    <script src="{% static 'inventario/datatables.min.js' %}"></script>
     <script>
       const fondo = document.getElementById("filtro-fondo");
       const panelFiltros = document.getElementById("filtros");
@@ -318,24 +289,47 @@
       });
       document.getElementById("cerrar-margenes").addEventListener("click", cerrarPaneles);
       fondo.addEventListener("click", cerrarPaneles);
+      function colocarDespliegue(select) {
+        if (window.matchMedia("(min-width: 861px)").matches) return;
+        const instancia = jQuery(select).data("select2");
+        if (!instancia || !instancia.dropdown) return;
+        const caja = instancia.$container[0];
+        const menu = instancia.dropdown.$dropdown[0];
+        const envoltura = instancia.dropdown.$dropdownContainer && instancia.dropdown.$dropdownContainer[0];
+        const panel = document.getElementById("filtros");
+        if (!caja || !menu || !panel) return;
+        const panelCaja = panel.getBoundingClientRect();
+        const seleccion = caja.getBoundingClientRect();
+        const destino = envoltura || menu;
+        destino.style.top = (seleccion.bottom - panelCaja.top + panel.scrollTop) + "px";
+        destino.style.left = (seleccion.left - panelCaja.left) + "px";
+        destino.style.width = seleccion.width + "px";
+        if (envoltura) {
+          menu.style.top = "0px";
+          menu.style.left = "0px";
+          menu.style.width = "100%";
+        }
+      }
       function iniciarSelect() {
         if (!window.jQuery || jQuery("#filtros select").first().hasClass("select2-hidden-accessible")) {
           return;
         }
         const selects = jQuery("#filtros select");
-        selects.on("mousedown", function (event) {
-          event.preventDefault();
-        });
-        selects.filter("[multiple]").select2({
-          width: "100%",
-          dropdownParent: jQuery("#filtros"),
-          closeOnSelect: false,
-          language: { noResults: function () { return "Sin resultados"; } }
-        });
-        selects.not("[multiple]").select2({
+        const opciones = {
           width: "100%",
           dropdownParent: jQuery("#filtros"),
           language: { noResults: function () { return "Sin resultados"; } }
+        };
+        selects.filter("[multiple]").select2(Object.assign({ closeOnSelect: false }, opciones));
+        selects.not("[multiple]").select2(opciones);
+        selects.on("select2:opening", function () {
+          selects.not(this).each(function () {
+            if (jQuery(this).data("select2")) jQuery(this).select2("close");
+          });
+        });
+        selects.on("select2:open", function () {
+          const select = this;
+          window.requestAnimationFrame(function () { colocarDespliegue(select); });
         });
       }
       if (window.matchMedia("(min-width: 861px)").matches) {
@@ -351,15 +345,24 @@
           almacenamiento: el.dataset.almacenamiento,
           sim: el.dataset.sim,
           clase: el.dataset.clase,
-          precio: el.dataset.precio
+          precio: el.dataset.precio,
+          miles: el.dataset.miles,
+          existencia: el.dataset.existencia
         };
       }
+      const claveSeleccion = "seleccionDifusion:{{ carga.pk }}";
+      function leerSeleccion() {
+        try {
+          return new Map(JSON.parse(sessionStorage.getItem(claveSeleccion) || "[]"));
+        } catch (error) {
+          return new Map();
+        }
+      }
+      function guardarSeleccion(mapa) {
+        sessionStorage.setItem(claveSeleccion, JSON.stringify(Array.from(mapa.entries())));
+      }
       function seleccionados() {
-        const unicos = new Map();
-        document.querySelectorAll(".marcar:checked").forEach(function (el) {
-          unicos.set(el.dataset.codigo, el);
-        });
-        return unicos;
+        return leerSeleccion();
       }
       function publicarWhatsapp(texto) {
         if (!enviarWhatsapp) return;
@@ -369,6 +372,15 @@
           enviarWhatsapp.removeAttribute("href");
         }
       }
+      let tablaDatos = null;
+      function marcasDePagina() {
+        if (tablaDatos) {
+          return tablaDatos.rows({ page: "current", search: "applied" }).nodes().toArray().map(function (fila) {
+            return fila.querySelector(".marcar");
+          }).filter(Boolean);
+        }
+        return Array.from(document.querySelectorAll("#tabla-inventario .marcar"));
+      }
       function actualizarDifusion() {
         const unicos = seleccionados();
         const barra = document.getElementById("barra-difusion");
@@ -376,29 +388,53 @@
         if (!barra) return;
         barra.classList.toggle("visible", unicos.size > 0);
         conteo.textContent = unicos.size === 1 ? "1 seleccionado" : unicos.size + " seleccionados";
-        const texto = window.mensajeDifusion([...unicos.values()].map(fichaDe), modoMensaje);
+        const texto = window.mensajeDifusion(Array.from(unicos.values()), modoMensaje, partesMensaje());
         if (textoMensaje) textoMensaje.value = texto;
         publicarWhatsapp(texto);
         const todo = document.getElementById("marcar-todo");
-        const marcas = document.querySelectorAll(".marcar");
-        if (todo && marcas.length) {
-          todo.checked = unicos.size > 0 && unicos.size === new Set([...marcas].map(function (el) { return el.dataset.codigo; })).size;
+        const visibles = marcasDePagina();
+        if (todo && visibles.length) {
+          todo.checked = visibles.every(function (el) { return unicos.has(el.dataset.codigo); });
+          todo.indeterminate = !todo.checked && visibles.some(function (el) { return unicos.has(el.dataset.codigo); });
+        } else if (todo) {
+          todo.checked = false;
+          todo.indeterminate = false;
         }
       }
       document.querySelectorAll(".marcar").forEach(function (input) {
         input.addEventListener("change", function () {
+          const mapa = leerSeleccion();
           document.querySelectorAll(".marcar").forEach(function (otro) {
             if (otro.dataset.codigo === input.dataset.codigo) otro.checked = input.checked;
           });
+          if (input.checked) mapa.set(input.dataset.codigo, fichaDe(input));
+          else mapa.delete(input.dataset.codigo);
+          guardarSeleccion(mapa);
           actualizarDifusion();
         });
       });
       const marcarTodo = document.getElementById("marcar-todo");
       if (marcarTodo) {
         marcarTodo.addEventListener("change", function () {
-          document.querySelectorAll(".marcar").forEach(function (el) { el.checked = marcarTodo.checked; });
+          const mapa = leerSeleccion();
+          marcasDePagina().forEach(function (el) {
+            el.checked = marcarTodo.checked;
+            if (marcarTodo.checked) mapa.set(el.dataset.codigo, fichaDe(el));
+            else mapa.delete(el.dataset.codigo);
+          });
+          guardarSeleccion(mapa);
           actualizarDifusion();
         });
+      }
+      function restaurarSeleccion() {
+        const mapa = leerSeleccion();
+        document.querySelectorAll(".marcar").forEach(function (el) {
+          const elegido = mapa.has(el.dataset.codigo);
+          el.checked = elegido;
+          if (elegido) mapa.set(el.dataset.codigo, fichaDe(el));
+        });
+        guardarSeleccion(mapa);
+        actualizarDifusion();
       }
       function pintarFila(codigo, marcado) {
         document.querySelectorAll('[data-fila="' + codigo + '"]').forEach(function (fila) {
@@ -454,6 +490,74 @@
       const botonClase = document.getElementById("agrupar-clase");
       if (botonReferencia) botonReferencia.addEventListener("click", function () { elegirAgrupacion("referencia"); });
       if (botonClase) botonClase.addEventListener("click", function () { elegirAgrupacion("clase"); });
+      let plantillasMensaje = [];
+      const datosPlantillas = document.getElementById("plantillas-mensaje");
+      if (datosPlantillas) {
+        try { plantillasMensaje = JSON.parse(datosPlantillas.textContent); } catch (error) { plantillasMensaje = []; }
+      }
+      function partesMensaje() {
+        const encabezado = plantillasMensaje.find(function (plantilla) { return plantilla.tipo === "encabezado" && plantilla.aplicada; });
+        const cierre = plantillasMensaje.find(function (plantilla) { return plantilla.tipo === "cierre" && plantilla.aplicada; });
+        return {
+          encabezado: encabezado ? encabezado.mensaje : "",
+          cierre: cierre ? cierre.mensaje : ""
+        };
+      }
+      function pintarPlantillas() {
+        const lista = document.getElementById("lista-plantillas");
+        if (!lista) return;
+        while (lista.firstChild) lista.removeChild(lista.firstChild);
+        const activas = plantillasMensaje.filter(function (plantilla) { return plantilla.activa !== false; });
+        if (!activas.length) {
+          const vacio = document.createElement("p");
+          vacio.className = "resumen";
+          vacio.textContent = "No hay mensajes activos.";
+          lista.appendChild(vacio);
+        }
+        activas.forEach(function (plantilla) {
+          const boton = document.createElement("button");
+          boton.type = "button";
+          boton.className = "boton boton-secundario plantilla-opcion" + (plantilla.aplicada ? " activo" : "");
+          boton.textContent = plantilla.nombre + " · " + plantilla.tipo_texto + (plantilla.aplicada ? " · en uso" : "");
+          boton.addEventListener("click", function () { aplicarPlantilla(plantilla.id); });
+          lista.appendChild(boton);
+        });
+        const administrar = document.createElement("a");
+        administrar.className = "boton";
+        administrar.href = "{% url 'inventario:mensajes' %}";
+        administrar.textContent = "Administrar mensajes";
+        lista.appendChild(administrar);
+      }
+      function aplicarPlantilla(id) {
+        const elegida = plantillasMensaje.find(function (plantilla) { return plantilla.id === id; });
+        if (!elegida || elegida.aplicada) {
+          actualizarDifusion();
+          return;
+        }
+        const cuerpo = new FormData();
+        fetch("{% url 'inventario:mensaje_aplicar' 0 %}".replace("/0/", "/" + id + "/"), {
+          method: "POST",
+          headers: { "X-CSRFToken": tokenCsrf(), "X-Requested-With": "fetch" },
+          body: cuerpo
+        }).then(function (respuesta) {
+          if (!respuesta.ok) return;
+          plantillasMensaje.forEach(function (plantilla) {
+            if (plantilla.tipo === elegida.tipo) plantilla.aplicada = plantilla.id === id;
+          });
+          pintarPlantillas();
+          actualizarDifusion();
+        });
+      }
+      const botonPlantilla = document.getElementById("seleccionar-mensaje");
+      const listaPlantillas = document.getElementById("lista-plantillas");
+      if (botonPlantilla && listaPlantillas) {
+        pintarPlantillas();
+        botonPlantilla.addEventListener("click", function () {
+          const abierta = listaPlantillas.hidden;
+          listaPlantillas.hidden = !abierta;
+          botonPlantilla.setAttribute("aria-expanded", abierta ? "true" : "false");
+        });
+      }
       const abrirMensaje = document.getElementById("abrir-mensaje");
       if (abrirMensaje && panelMensaje) {
         abrirMensaje.addEventListener("click", function () {
@@ -486,7 +590,16 @@
         });
         document.querySelectorAll('.marcar[data-codigo="' + codigo + '"]').forEach(function (marca) {
           marca.dataset.precio = datos.texto.difusion;
+          if (datos.valor && datos.valor.difusion) marca.dataset.miles = datos.valor.difusion;
         });
+        const mapa = leerSeleccion();
+        if (mapa.has(codigo)) {
+          const marca = document.querySelector('.marcar[data-codigo="' + codigo + '"]');
+          if (marca) {
+            mapa.set(codigo, fichaDe(marca));
+            guardarSeleccion(mapa);
+          }
+        }
         if (panelPrecios && panelPrecios.dataset.codigo === codigo) {
           ["difusion", "renta", "margen"].forEach(function (campo) {
             const input = document.getElementById("editar-" + campo);
@@ -601,7 +714,8 @@
           abrirPanel(panelPrecios);
         });
       });
-      document.getElementById("cerrar-precios").addEventListener("click", cerrarPaneles);
+      const cerrarPrecios = document.getElementById("cerrar-precios");
+      if (cerrarPrecios) cerrarPrecios.addEventListener("click", cerrarPaneles);
 
       const avisoGuardado = sessionStorage.getItem("avisoProveedores");
       if (avisoGuardado) {
@@ -665,6 +779,45 @@
             fallar(error && error.message && error.message !== "fallo" ? error.message : "La consulta falló. Intenta de nuevo.");
           });
         });
+      }
+      const claveCarrito = "carritoFactura";
+      function leerCarrito() {
+        try {
+          const datos = JSON.parse(sessionStorage.getItem(claveCarrito) || "[]");
+          return Array.isArray(datos) ? datos : [];
+        } catch (error) {
+          return [];
+        }
+      }
+      function pintarBotonFacturar() {
+        const boton = document.getElementById("abrir-facturar");
+        if (!boton) return;
+        const cantidad = leerCarrito().length;
+        boton.textContent = cantidad ? "Facturar (" + cantidad + ")" : "Facturar";
+      }
+      window.addEventListener("pageshow", pintarBotonFacturar);
+      pintarBotonFacturar();
+      restaurarSeleccion();
+      const tablaInventario = document.getElementById("tabla-inventario");
+      if (tablaInventario && window.jQuery && jQuery.fn.dataTable) {
+        tablaDatos = jQuery(tablaInventario).DataTable({
+          pageLength: 30,
+          lengthMenu: [[20, 30, 50, 100], [20, 30, 50, 100]],
+          order: [[1, "asc"]],
+          autoWidth: false,
+          columnDefs: [{ orderable: false, targets: [0, 3, 4, 5] }],
+          language: {
+            search: "Buscar:",
+            lengthMenu: "Mostrar _MENU_ equipos",
+            info: "Mostrando _START_ a _END_ de _TOTAL_ equipos",
+            infoEmpty: "Sin equipos",
+            infoFiltered: "(filtrado de _MAX_)",
+            zeroRecords: "Ningún equipo coincide",
+            paginate: { previous: "Anterior", next: "Siguiente" }
+          }
+        });
+        tablaDatos.on("draw", actualizarDifusion);
+        actualizarDifusion();
       }
     </script>
   {% endif %}

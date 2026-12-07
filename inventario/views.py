@@ -1,4 +1,6 @@
+import json
 import logging
+from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 from io import BytesIO
 from itertools import groupby
@@ -12,6 +14,7 @@ from django.db.utils import DatabaseError
 from django.http import Http404, HttpResponse, JsonResponse, QueryDict
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
+from django.utils.dateparse import parse_date
 from django.views.decorators.http import require_POST
 from openpyxl import Workbook
 
@@ -20,10 +23,14 @@ from inventario.baratech import con_flecha, cotizaciones, descarga_con_pasos, pr
 logger = logging.getLogger(__name__)
 from inventario.carga import ErrorCarga, carga_siguiente, importar_excel, recalcular_variacion
 from inventario.models import (
+    Abono,
     CargaInventario,
     CotizacionProveedor,
+    CuentaCobro,
     ItemInventario,
+    LineaCobro,
     OfertaBaratech,
+    PlantillaMensaje,
     PrecioReferencia,
     margen_actual,
 )
@@ -47,10 +54,8 @@ def lista(request):
         opciones = _opciones(carga)
         referencias = listar_referencias(carga, filtros, margen)
 
-    paginador = Paginator(referencias, 30)
-    pagina = paginador.get_page(request.GET.get("page"))
     if carga:
-        _adjuntar_guardadas(pagina.object_list)
+        _adjuntar_guardadas(referencias)
     parametros = request.GET.copy()
     parametros.pop("page", None)
 
@@ -60,7 +65,7 @@ def lista(request):
         {
             "cargas": cargas,
             "carga": carga,
-            "pagina": pagina,
+            "referencias": referencias,
             "filtros": filtros,
             "opciones": opciones,
             "consulta": parametros.urlencode(),
@@ -68,6 +73,7 @@ def lista(request):
             "filtrados": len(referencias),
             "variaciones": ItemInventario.Variacion.choices,
             "margen": margen,
+            "plantillas": _datos_plantillas(),
         },
     )
 
@@ -620,6 +626,232 @@ def historial(request, codigo):
             "codigo": codigo,
         },
     )
+
+
+PLAZOS = {
+    "contado": (0, "Contado"),
+    "8": (8, "8 días"),
+    "15": (15, "15 días"),
+    "30": (30, "30 días"),
+}
+
+
+def facturar(request):
+    crudo = (request.GET.get("carga") or "").strip()
+    return render(request, "inventario/facturar.html", {"carga": crudo if crudo.isdigit() else ""})
+
+
+def _redirect_facturar(request):
+    crudo = (request.POST.get("carga") or "").strip()
+    if crudo.isdigit():
+        return redirect(f"/facturar/?carga={crudo}")
+    return redirect("inventario:facturar")
+
+
+def cartera(request):
+    q = (request.GET.get("q") or "").strip()
+    cuentas = CuentaCobro.objects.prefetch_related("lineas", "abonos")
+    if q:
+        cuentas = cuentas.filter(cliente__icontains=q)
+    cuentas = list(cuentas)
+    pendientes = sorted((cuenta for cuenta in cuentas if cuenta.saldo > 0), key=lambda cuenta: (cuenta.vence_el, cuenta.pk))
+    pagadas = sorted((cuenta for cuenta in cuentas if cuenta.saldo <= 0), key=lambda cuenta: cuenta.pk, reverse=True)
+    return render(
+        request,
+        "inventario/cartera.html",
+        {"pendientes": pendientes, "pagadas": pagadas, "q": q},
+    )
+
+
+def cuenta(request, pk):
+    registro = get_object_or_404(CuentaCobro.objects.prefetch_related("lineas", "abonos"), pk=pk)
+    return render(
+        request,
+        "inventario/cuenta.html",
+        {
+            "cuenta": registro,
+            "guardada": request.GET.get("guardada") == "1",
+            "hoy": timezone.localdate().isoformat(),
+        },
+    )
+
+
+@require_POST
+def guardar_cuenta(request):
+    cliente = (request.POST.get("cliente") or "").strip()
+    plazo = request.POST.get("plazo") or ""
+    if not cliente:
+        messages.error(request, "Escribe el nombre del cliente.")
+        return _redirect_facturar(request)
+    if plazo == "fecha":
+        vence = parse_date(request.POST.get("fecha") or "")
+        plazo_texto = "Otra fecha"
+        if vence is None:
+            messages.error(request, "Elige la fecha de pago.")
+            return _redirect_facturar(request)
+    elif plazo in PLAZOS:
+        dias, plazo_texto = PLAZOS[plazo]
+        vence = timezone.localdate() + timedelta(days=dias)
+    else:
+        messages.error(request, "Elige el tiempo de pago.")
+        return _redirect_facturar(request)
+    try:
+        crudas = json.loads(request.POST.get("lineas") or "[]")
+    except json.JSONDecodeError:
+        crudas = []
+    limpias = []
+    if isinstance(crudas, list):
+        for linea in crudas:
+            if not isinstance(linea, dict):
+                continue
+            nombre = str(linea.get("nombre") or "").strip()[:500]
+            codigo = str(linea.get("codigo") or "").strip()[:64]
+            try:
+                cantidad = int(linea.get("cantidad"))
+                precio = _miles_a_pesos(linea.get("precio"))
+            except (TypeError, ValueError, InvalidOperation):
+                continue
+            if not nombre or cantidad < 1 or cantidad > 100000:
+                continue
+            if abs(precio) > Decimal("999999999999.99"):
+                continue
+            limpias.append((codigo, nombre, cantidad, precio))
+    if not limpias:
+        messages.error(request, "Agrega al menos un equipo al carrito.")
+        return _redirect_facturar(request)
+    with transaction.atomic():
+        registro = CuentaCobro.objects.create(cliente=cliente[:160], plazo=plazo_texto, vence_el=vence)
+        LineaCobro.objects.bulk_create(
+            [
+                LineaCobro(cuenta=registro, codigo=codigo, nombre=nombre, cantidad=cantidad, precio=precio)
+                for codigo, nombre, cantidad, precio in limpias
+            ]
+        )
+    messages.success(request, f"Quedó registrada la entrega de {registro.cliente}.")
+    return redirect(f"/cartera/{registro.pk}/?guardada=1")
+
+
+@require_POST
+def abonar(request, pk):
+    registro = get_object_or_404(CuentaCobro.objects.prefetch_related("lineas", "abonos"), pk=pk)
+    try:
+        valor = _miles_a_pesos(request.POST.get("valor"))
+    except (InvalidOperation, TypeError, AttributeError):
+        messages.error(request, "Escribe el valor del abono.")
+        return redirect("inventario:cuenta", pk=pk)
+    if valor <= 0:
+        messages.error(request, "El abono tiene que ser mayor que cero.")
+        return redirect("inventario:cuenta", pk=pk)
+    if valor > registro.saldo:
+        messages.error(request, "El abono no puede ser mayor que el saldo.")
+        return redirect("inventario:cuenta", pk=pk)
+    fecha = parse_date(request.POST.get("fecha") or "") or timezone.localdate()
+    Abono.objects.create(
+        cuenta=registro,
+        valor=valor,
+        nota=(request.POST.get("nota") or "").strip()[:200],
+        fecha=fecha,
+    )
+    messages.success(request, "Abono registrado.")
+    return redirect("inventario:cuenta", pk=pk)
+
+
+def mensajes(request):
+    return render(request, "inventario/mensajes.html", {"plantillas": PlantillaMensaje.objects.all()})
+
+
+def editar_mensaje(request, pk=None):
+    plantilla = get_object_or_404(PlantillaMensaje, pk=pk) if pk else PlantillaMensaje(tipo=PlantillaMensaje.Tipo.ENCABEZADO)
+    error = ""
+    if request.method == "POST":
+        plantilla, error = _guardar_plantilla(request, plantilla)
+        if not error:
+            messages.success(request, "Plantilla guardada.")
+            return redirect("inventario:mensajes")
+    return render(
+        request,
+        "inventario/mensaje_form.html",
+        {"plantilla": plantilla, "tipos": PlantillaMensaje.Tipo.choices, "error": error},
+    )
+
+
+@require_POST
+def eliminar_mensaje(request, pk):
+    plantilla = get_object_or_404(PlantillaMensaje, pk=pk)
+    nombre = plantilla.nombre
+    plantilla.delete()
+    messages.success(request, f"Se eliminó {nombre}.")
+    return redirect("inventario:mensajes")
+
+
+@require_POST
+def estado_mensaje(request, pk):
+    plantilla = get_object_or_404(PlantillaMensaje, pk=pk)
+    plantilla.activa = request.POST.get("activa") == "1"
+    if not plantilla.activa:
+        plantilla.aplicada = False
+    plantilla.save(update_fields=["activa", "aplicada"])
+    return redirect("inventario:mensajes")
+
+
+@require_POST
+def aplicar_mensaje(request, pk):
+    plantilla = get_object_or_404(PlantillaMensaje, pk=pk)
+    if not plantilla.activa:
+        if request.headers.get("x-requested-with") == "fetch":
+            return JsonResponse({"ok": False, "error": "Ese mensaje está inactivo."}, status=400)
+        messages.error(request, "Ese mensaje está inactivo.")
+        return redirect("inventario:mensajes")
+    with transaction.atomic():
+        PlantillaMensaje.objects.filter(tipo=plantilla.tipo).update(aplicada=False)
+        plantilla.aplicada = True
+        plantilla.save(update_fields=["aplicada"])
+    if request.headers.get("x-requested-with") == "fetch":
+        return JsonResponse({"ok": True, "id": plantilla.pk, "tipo": plantilla.tipo})
+    messages.success(request, f"Se aplica {plantilla.nombre}.")
+    return redirect(request.POST.get("siguiente") or "inventario:mensajes")
+
+
+def _guardar_plantilla(request, plantilla):
+    nombre = (request.POST.get("nombre") or "").strip()[:120]
+    tipo = request.POST.get("tipo") or ""
+    mensaje = (request.POST.get("mensaje") or "").replace("\r\n", "\n").strip()
+    if tipo not in PlantillaMensaje.Tipo.values or not nombre or not mensaje:
+        plantilla.nombre = nombre
+        plantilla.tipo = tipo or plantilla.tipo
+        plantilla.mensaje = mensaje
+        return plantilla, "Escribe el nombre, el tipo y el mensaje."
+    plantilla.nombre = nombre
+    plantilla.tipo = tipo
+    plantilla.mensaje = mensaje
+    plantilla.save()
+    if request.POST.get("aplicar") == "1" and plantilla.activa:
+        PlantillaMensaje.objects.filter(tipo=tipo).exclude(pk=plantilla.pk).update(aplicada=False)
+        plantilla.aplicada = True
+        plantilla.save(update_fields=["aplicada"])
+    elif plantilla.aplicada:
+        plantilla.aplicada = False
+        plantilla.save(update_fields=["aplicada"])
+    return plantilla, ""
+
+
+def _datos_plantillas():
+    return [
+        {
+            "id": plantilla.pk,
+            "nombre": plantilla.nombre,
+            "tipo": plantilla.tipo,
+            "tipo_texto": plantilla.get_tipo_display(),
+            "mensaje": plantilla.mensaje,
+            "aplicada": plantilla.aplicada,
+        }
+        for plantilla in PlantillaMensaje.objects.filter(activa=True)
+    ]
+
+
+def _miles_a_pesos(texto):
+    valor = Decimal(str(texto).replace(",", ".").strip())
+    return (valor * Decimal("1000")).quantize(Decimal("0.01"))
 
 
 def listar_referencias_de(filas, margen):

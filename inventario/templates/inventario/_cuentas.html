@@ -1,0 +1,31 @@
+{% load inventario_extras %}
+<div class="tabla-wrap">
+  <table class="tabla">
+    <thead>
+      <tr>
+        <th>Cliente</th>
+        <th>Plazo</th>
+        <th>Vence</th>
+        <th class="num">Total</th>
+        <th class="num">Pagado</th>
+        <th class="num">Saldo</th>
+        <th>Estado</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for cuenta in cuentas %}
+        <tr>
+          <td>{{ cuenta.cliente }}</td>
+          <td>{{ cuenta.plazo }}</td>
+          <td>{{ cuenta.vence_el|date:"d/m/Y" }}</td>
+          <td class="num">{{ cuenta.total|peso }}</td>
+          <td class="num">{{ cuenta.pagado|peso }}</td>
+          <td class="num">{{ cuenta.saldo|peso }}</td>
+          <td>{{ cuenta.estado }}</td>
+          <td><a class="boton boton-secundario" href="{% url 'inventario:cuenta' cuenta.pk %}">Ver</a></td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>

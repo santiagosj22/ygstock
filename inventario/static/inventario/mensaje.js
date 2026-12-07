@@ -219,30 +219,46 @@
       cuerpo.push("");
     });
 
-    var texto = [
-      "🚨🍎 iQLICK – LISTADO DE IPHONES 🍎🚨",
-      ""
-    ];
-    if (GRITO[claseUnica]) {
-      texto.push(GRITO[claseUnica]);
+    var partes = arguments.length > 2 && arguments[2] ? arguments[2] : {};
+    var encabezado = String(partes.encabezado || "").trim();
+    var cierre = String(partes.cierre || "").trim();
+    var texto = [];
+    if (encabezado) {
+      texto.push(conMarca(encabezado, "{aviso}", GRITO[claseUnica] || "").trim());
+      texto.push("");
+    } else {
+      texto.push("🚨🍎 iQLICK – LISTADO DE IPHONES 🍎🚨");
+      texto.push("");
+      if (GRITO[claseUnica]) {
+        texto.push(GRITO[claseUnica]);
+        texto.push("");
+      }
+      texto.push("📱 Excelente variedad de referencias.");
+      texto.push("💰 Precios especiales para mayoristas y distribuidores.");
       texto.push("");
     }
-    texto.push("📱 Excelente variedad de referencias.");
-    texto.push("💰 Precios especiales para mayoristas y distribuidores.");
-    texto.push("");
     texto = texto.concat(cuerpo);
-    texto.push("━━━━━━━━━━━━━━━━━━");
-    texto.push("");
-    texto.push(CIERRE[claseUnica] || "🔥 ¡EQUIPOS A EXCELENTES PRECIOS!");
-    texto.push("");
-    texto.push("📲 Escríbenos para consultar disponibilidad y separar tus equipos.");
-    texto.push("");
-    texto.push("🤝 Atención personalizada");
-    texto.push("💰 Precios competitivos");
-    texto.push("🚀 ¡Grandes oportunidades para tu negocio!");
-    texto.push("");
-    texto.push("🍎 iQLICK – TU ALIADO EN TECNOLOGÍA.");
+    if (cierre) {
+      texto.push(conMarca(cierre, "{cierre}", CIERRE[claseUnica] || "🔥 ¡EQUIPOS A EXCELENTES PRECIOS!").trim());
+    } else {
+      texto.push("━━━━━━━━━━━━━━━━━━");
+      texto.push("");
+      texto.push(CIERRE[claseUnica] || "🔥 ¡EQUIPOS A EXCELENTES PRECIOS!");
+      texto.push("");
+      texto.push("📲 Escríbenos para consultar disponibilidad y separar tus equipos.");
+      texto.push("");
+      texto.push("🤝 Atención personalizada");
+      texto.push("💰 Precios competitivos");
+      texto.push("🚀 ¡Grandes oportunidades para tu negocio!");
+      texto.push("");
+      texto.push("🍎 iQLICK – TU ALIADO EN TECNOLOGÍA.");
+    }
     return texto.join("\n").replace(/\n{3,}/g, "\n\n");
+  }
+
+  function conMarca(texto, marca, valor) {
+    if (texto.indexOf(marca) === -1) return texto;
+    return texto.split(marca).join(valor ? valor + "\n" : "");
   }
 
   root.mensajeDifusion = mensajeDifusion;

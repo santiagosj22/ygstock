@@ -1,0 +1,65 @@
+{% extends "inventario/base.html" %}
+
+{% block titulo %}Mensajes{% endblock %}
+
+{% block contenido %}
+  <header class="encabezado">
+    <div>
+      <p class="kicker">Plantillas de difusión</p>
+      <h1>Mensajes</h1>
+      <p class="resumen">Crea los textos del encabezado y del cierre. En el inventario eliges cuál se aplica al mensaje.</p>
+    </div>
+    <a class="boton" href="{% url 'inventario:mensaje_nuevo' %}">Nueva plantilla</a>
+  </header>
+
+  {% if not plantillas %}
+    <section class="vacio">
+      <h2>Todavía no hay plantillas</h2>
+      <a class="boton" href="{% url 'inventario:mensaje_nuevo' %}">Crear la primera</a>
+    </section>
+  {% else %}
+    <div class="tabla-wrap">
+      <table class="tabla">
+        <thead>
+          <tr>
+            <th>Nombre</th>
+            <th>Tipo</th>
+            <th>Estado</th>
+            <th>Uso</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for plantilla in plantillas %}
+            <tr>
+              <td>{{ plantilla.nombre }}</td>
+              <td>{{ plantilla.get_tipo_display }}</td>
+              <td>
+                <form method="post" action="{% url 'inventario:mensaje_estado' plantilla.pk %}">
+                  {% csrf_token %}
+                  <button class="suiche{% if plantilla.activa %} suiche-on{% endif %}" type="submit" name="activa" value="{% if plantilla.activa %}0{% else %}1{% endif %}" aria-pressed="{% if plantilla.activa %}true{% else %}false{% endif %}" aria-label="Estado de {{ plantilla.nombre }}">
+                    <span></span>
+                  </button>
+                </form>
+              </td>
+              <td>{% if plantilla.aplicada %}En uso{% else %}—{% endif %}</td>
+              <td class="acciones">
+                {% if plantilla.activa and not plantilla.aplicada %}
+                  <form method="post" action="{% url 'inventario:mensaje_aplicar' plantilla.pk %}">
+                    {% csrf_token %}
+                    <button class="boton boton-secundario" type="submit">Aplicar</button>
+                  </form>
+                {% endif %}
+                <a class="boton boton-secundario" href="{% url 'inventario:mensaje_editar' plantilla.pk %}">Editar</a>
+                <form method="post" action="{% url 'inventario:mensaje_eliminar' plantilla.pk %}" onsubmit="return confirm('¿Eliminar esta plantilla?');">
+                  {% csrf_token %}
+                  <button class="boton boton-peligro" type="submit">Eliminar</button>
+                </form>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+{% endblock %}
