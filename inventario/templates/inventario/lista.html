@@ -223,6 +223,7 @@
         <div class="agrupar" role="group" aria-label="Cómo agrupar el listado">
           <button class="boton boton-secundario activo" id="agrupar-referencia" type="button" aria-pressed="true">Agrupar por referencia</button>
           <button class="boton boton-secundario" id="agrupar-clase" type="button" aria-pressed="false">Agrupar por clase</button>
+          <button class="boton boton-secundario" id="agrupar-lista" type="button" aria-pressed="false">Agrupar por lista</button>
           <button class="boton boton-secundario agrupar-completo" id="seleccionar-mensaje" type="button" aria-expanded="false">Seleccionar mensaje</button>
         </div>
         <div class="lista-plantillas" id="lista-plantillas" hidden></div>
@@ -255,7 +256,7 @@
       </section>
     {% endif %}
 
-    <script src="{% static 'inventario/mensaje.js' %}?v=4"></script>
+    <script src="{% static 'inventario/mensaje.js' %}?v=5"></script>
     {{ plantillas|json_script:"plantillas-mensaje" }}
     <script src="{% static 'inventario/jquery.min.js' %}"></script>
     <script src="{% static 'inventario/select2.min.js' %}"></script>
@@ -534,20 +535,24 @@
         modoMensaje = modo;
         const porReferencia = document.getElementById("agrupar-referencia");
         const porClase = document.getElementById("agrupar-clase");
-        if (porReferencia) {
-          porReferencia.classList.toggle("activo", modo === "referencia");
-          porReferencia.setAttribute("aria-pressed", modo === "referencia" ? "true" : "false");
-        }
-        if (porClase) {
-          porClase.classList.toggle("activo", modo === "clase");
-          porClase.setAttribute("aria-pressed", modo === "clase" ? "true" : "false");
-        }
+        const porLista = document.getElementById("agrupar-lista");
+        [
+          [porReferencia, "referencia"],
+          [porClase, "clase"],
+          [porLista, "lista"]
+        ].forEach(function (par) {
+          if (!par[0]) return;
+          par[0].classList.toggle("activo", modo === par[1]);
+          par[0].setAttribute("aria-pressed", modo === par[1] ? "true" : "false");
+        });
         actualizarDifusion();
       }
       const botonReferencia = document.getElementById("agrupar-referencia");
       const botonClase = document.getElementById("agrupar-clase");
+      const botonLista = document.getElementById("agrupar-lista");
       if (botonReferencia) botonReferencia.addEventListener("click", function () { elegirAgrupacion("referencia"); });
       if (botonClase) botonClase.addEventListener("click", function () { elegirAgrupacion("clase"); });
+      if (botonLista) botonLista.addEventListener("click", function () { elegirAgrupacion("lista"); });
       let plantillasMensaje = [];
       const datosPlantillas = document.getElementById("plantillas-mensaje");
       if (datosPlantillas) {

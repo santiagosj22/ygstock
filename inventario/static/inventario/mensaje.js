@@ -104,11 +104,109 @@
     return 2;
   }
 
+  var CLASE_CORTA = {
+    "Usado": "usado",
+    "Exhibición": "exh",
+    "Nuevo": "nuevo",
+    "Open box": "open",
+    "Outlet": "outlet"
+  };
+
+  function claseCorta(clase) {
+    if (CLASE_CORTA[clase]) return CLASE_CORTA[clase];
+    return sinTildes(clase || "").trim().toLowerCase();
+  }
+
+  function milesDe(item) {
+    var miles = String(item.miles || "").replace(/\D/g, "");
+    if (miles) return String(parseInt(miles, 10));
+    var precio = String(item.precio || "").replace(/\D/g, "");
+    return precio ? String(parseInt(precio, 10)) : "";
+  }
+
+  function nombreLista(item) {
+    var modelo = clasificar(fuenteDe(item));
+    if (modelo.serie === "OTROS") return String(item.nombre || modelo.modelo || "equipo").trim().toLowerCase();
+    return modelo.modelo.toLowerCase();
+  }
+
   function compararBase(a, b) {
     return ordenSerieVista(a) - ordenSerieVista(b) || a.ordenModelo - b.ordenModelo || a.modelo.localeCompare(b.modelo, "es") || a.almacen - b.almacen || a.ramNum - b.ramNum || ordenSim(a.sim) - ordenSim(b.sim) || b.precioNum - a.precioNum;
   }
 
+  function envolverMensaje(cuerpo, clases, partes) {
+    var unicas = Array.from(new Set((clases || []).filter(Boolean)));
+    var claseUnica = unicas.length === 1 ? unicas[0] : "";
+    var encabezado = String(partes.encabezado || "").trim();
+    var cierre = String(partes.cierre || "").trim();
+    var texto = [];
+    if (encabezado) {
+      texto.push(conMarca(encabezado, "{aviso}", GRITO[claseUnica] || "").trim());
+      texto.push("");
+    } else {
+      texto.push("🚨🍎 iQLICK – LISTADO DE IPHONES 🍎🚨");
+      texto.push("");
+      if (GRITO[claseUnica]) {
+        texto.push(GRITO[claseUnica]);
+        texto.push("");
+      }
+      texto.push("📱 Excelente variedad de referencias.");
+      texto.push("💰 Precios especiales para mayoristas y distribuidores.");
+      texto.push("");
+    }
+    texto = texto.concat(cuerpo);
+    if (cierre) {
+      texto.push(conMarca(cierre, "{cierre}", CIERRE[claseUnica] || "🔥 ¡EQUIPOS A EXCELENTES PRECIOS!").trim());
+    } else {
+      texto.push("━━━━━━━━━━━━━━━━━━");
+      texto.push("");
+      texto.push(CIERRE[claseUnica] || "🔥 ¡EQUIPOS A EXCELENTES PRECIOS!");
+      texto.push("");
+      texto.push("📲 Escríbenos para consultar disponibilidad y separar tus equipos.");
+      texto.push("");
+      texto.push("🤝 Atención personalizada");
+      texto.push("💰 Precios competitivos");
+      texto.push("🚀 ¡Grandes oportunidades para tu negocio!");
+      texto.push("");
+      texto.push("🍎 iQLICK – TU ALIADO EN TECNOLOGÍA.");
+    }
+    return texto.join("\n").replace(/\n{3,}/g, "\n\n");
+  }
+
+  function mensajeLista(items, partes) {
+    var filas = (items || []).map(function (item) {
+      var modelo = clasificar(fuenteDe(item));
+      return {
+        serie: modelo.serie,
+        ordenSerie: modelo.ordenSerie,
+        ordenModelo: modelo.ordenModelo,
+        nombre: nombreLista(item),
+        clase: claseCorta(item.clase),
+        claseOriginal: item.clase || "",
+        precio: milesDe(item),
+        precioNum: parseInt(milesDe(item), 10) || 0
+      };
+    }).filter(function (fila) { return fila.nombre; });
+    if (!filas.length) return "";
+    filas.sort(function (a, b) {
+      var serieA = a.serie === "OTROS" || a.ordenSerie < 0 ? -10000 : a.ordenSerie;
+      var serieB = b.serie === "OTROS" || b.ordenSerie < 0 ? -10000 : b.ordenSerie;
+      return serieB - serieA || b.ordenModelo - a.ordenModelo || a.nombre.localeCompare(b.nombre, "es") || a.clase.localeCompare(b.clase, "es") || b.precioNum - a.precioNum;
+    });
+    var vistas = [];
+    var ya = {};
+    filas.forEach(function (fila) {
+      var linea = [fila.nombre, fila.clase, fila.precio].filter(Boolean).join(" ");
+      if (ya[linea]) return;
+      ya[linea] = true;
+      vistas.push(linea);
+    });
+    return envolverMensaje(vistas, filas.map(function (fila) { return fila.claseOriginal; }), partes);
+  }
+
   function mensajeDifusion(items, modo) {
+    var partes = arguments.length > 2 && arguments[2] ? arguments[2] : {};
+    if (modo === "lista") return mensajeLista(items, partes);
     var filas = (items || []).map(function (item) {
       var modelo = clasificar(fuenteDe(item));
       var ram = String(item.ram || "").match(/(\d+)/);
@@ -162,8 +260,6 @@
     });
 
     var clases = filas.map(function (fila) { return fila.clase; }).filter(Boolean);
-    var unicas = Array.from(new Set(clases));
-    var claseUnica = unicas.length === 1 ? unicas[0] : "";
 
     var cuerpo = [];
     var estado = { serie: "", modelo: "", clase: "", bloque: null };
@@ -219,41 +315,7 @@
       cuerpo.push("");
     });
 
-    var partes = arguments.length > 2 && arguments[2] ? arguments[2] : {};
-    var encabezado = String(partes.encabezado || "").trim();
-    var cierre = String(partes.cierre || "").trim();
-    var texto = [];
-    if (encabezado) {
-      texto.push(conMarca(encabezado, "{aviso}", GRITO[claseUnica] || "").trim());
-      texto.push("");
-    } else {
-      texto.push("🚨🍎 iQLICK – LISTADO DE IPHONES 🍎🚨");
-      texto.push("");
-      if (GRITO[claseUnica]) {
-        texto.push(GRITO[claseUnica]);
-        texto.push("");
-      }
-      texto.push("📱 Excelente variedad de referencias.");
-      texto.push("💰 Precios especiales para mayoristas y distribuidores.");
-      texto.push("");
-    }
-    texto = texto.concat(cuerpo);
-    if (cierre) {
-      texto.push(conMarca(cierre, "{cierre}", CIERRE[claseUnica] || "🔥 ¡EQUIPOS A EXCELENTES PRECIOS!").trim());
-    } else {
-      texto.push("━━━━━━━━━━━━━━━━━━");
-      texto.push("");
-      texto.push(CIERRE[claseUnica] || "🔥 ¡EQUIPOS A EXCELENTES PRECIOS!");
-      texto.push("");
-      texto.push("📲 Escríbenos para consultar disponibilidad y separar tus equipos.");
-      texto.push("");
-      texto.push("🤝 Atención personalizada");
-      texto.push("💰 Precios competitivos");
-      texto.push("🚀 ¡Grandes oportunidades para tu negocio!");
-      texto.push("");
-      texto.push("🍎 iQLICK – TU ALIADO EN TECNOLOGÍA.");
-    }
-    return texto.join("\n").replace(/\n{3,}/g, "\n\n");
+    return envolverMensaje(cuerpo, clases, partes);
   }
 
   function conMarca(texto, marca, valor) {

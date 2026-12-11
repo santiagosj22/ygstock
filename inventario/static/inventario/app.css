@@ -607,12 +607,17 @@ nav a.activo:not(.boton) { background: #efeae2; }
 
 .equipo-nuevo { grid-template-columns: minmax(0, 1.4fr) 9rem 8rem; }
 
+.equipo-titulo { min-width: 0; align-self: center; }
+
 .equipo-factura .nombre {
+  display: block;
   margin: 0;
   align-self: center;
   font-weight: 600;
   color: var(--tinta);
 }
+
+.equipo-factura .codigo { margin: 0.15rem 0 0; }
 
 .solo-paso { display: none; }
 #facturar-siguiente { margin-top: 1rem; }
@@ -704,7 +709,7 @@ nav a.activo:not(.boton) { background: #efeae2; }
 
 .agrupar {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr 1fr 1fr;
   gap: 0.4rem;
 }
 

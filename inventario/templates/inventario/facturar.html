@@ -117,6 +117,21 @@
       label.appendChild(control);
       return label;
     }
+    function tituloEquipo(nombreTexto, codigo) {
+      const caja = document.createElement("div");
+      caja.className = "equipo-titulo";
+      const nombre = document.createElement("p");
+      nombre.className = "nombre";
+      nombre.textContent = nombreTexto;
+      caja.appendChild(nombre);
+      if (codigo) {
+        const codigoNodo = document.createElement("p");
+        codigoNodo.className = "codigo";
+        codigoNodo.textContent = codigo;
+        caja.appendChild(codigoNodo);
+      }
+      return caja;
+    }
     function dato(etiqueta, texto) {
       const caja = document.createElement("div");
       caja.className = "campo";
@@ -154,9 +169,6 @@
           const bloque = document.createElement("article");
           bloque.className = "equipo-factura equipo-nuevo";
           bloque.dataset.codigo = item.codigo;
-          const nombre = document.createElement("p");
-          nombre.className = "nombre";
-          nombre.textContent = item.nombre;
           const inputPrecio = document.createElement("input");
           inputPrecio.type = "number";
           inputPrecio.step = "1";
@@ -171,7 +183,7 @@
           input.value = "1";
           input.className = "facturar-cantidad";
           input.setAttribute("aria-label", "Cantidad de " + item.nombre);
-          bloque.appendChild(nombre);
+          bloque.appendChild(tituloEquipo(item.nombre, item.codigo));
           bloque.appendChild(campo("Precio", inputPrecio));
           bloque.appendChild(campo("Cantidad", input));
           lista.appendChild(bloque);
@@ -199,9 +211,6 @@
         carrito.forEach(function (linea, indice) {
           const bloque = document.createElement("article");
           bloque.className = "equipo-factura";
-          const nombre = document.createElement("p");
-          nombre.className = "nombre";
-          nombre.textContent = linea.nombre;
           const inputCantidad = document.createElement("input");
           inputCantidad.type = "number";
           inputCantidad.step = "1";
@@ -244,7 +253,7 @@
             guardarCarrito(lineas);
             renderFacturar();
           });
-          bloque.appendChild(nombre);
+          bloque.appendChild(tituloEquipo(linea.nombre, linea.codigo));
           bloque.appendChild(campo("Cantidad", inputCantidad));
           bloque.appendChild(campo("Precio", inputPrecio));
           bloque.appendChild(subtotal.caja);
