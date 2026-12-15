@@ -41,6 +41,14 @@
         <label class="campo">Factura
           <input name="factura" id="facturar-factura" maxlength="40" autocomplete="off" required>
         </label>
+        <label class="campo">Bodega
+          <select name="bodega" id="facturar-bodega" required>
+            <option value="">Elige la bodega</option>
+            {% for nombre in bodegas %}
+              <option value="{{ nombre }}">{{ nombre }}</option>
+            {% endfor %}
+          </select>
+        </label>
         <label class="campo">Tiempo de pago
           <select name="plazo" id="facturar-plazo">
             <option value="contado">Contado</option>
@@ -334,6 +342,7 @@
     const fechaFactura = document.getElementById("facturar-fecha-campo");
     const clienteFactura = document.getElementById("facturar-cliente");
     const numeroFactura = document.getElementById("facturar-factura");
+    const bodegaFactura = document.getElementById("facturar-bodega");
     const fechaInput = document.getElementById("facturar-fecha");
     let enviandoFactura = false;
     function mostrarFecha() {
@@ -345,6 +354,7 @@
       sessionStorage.setItem(claveDatos, JSON.stringify({
         cliente: clienteFactura ? clienteFactura.value : "",
         factura: numeroFactura ? numeroFactura.value : "",
+        bodega: bodegaFactura ? bodegaFactura.value : "",
         plazo: plazoFactura ? plazoFactura.value : "30",
         fecha: fechaInput ? fechaInput.value : ""
       }));
@@ -354,6 +364,7 @@
       if (!datos || typeof datos !== "object") return;
       if (clienteFactura && datos.cliente) clienteFactura.value = datos.cliente;
       if (numeroFactura && datos.factura) numeroFactura.value = datos.factura;
+      if (bodegaFactura && datos.bodega) bodegaFactura.value = datos.bodega;
       if (plazoFactura && datos.plazo) plazoFactura.value = datos.plazo;
       if (fechaInput && datos.fecha) fechaInput.value = datos.fecha;
       mostrarFecha();
@@ -361,6 +372,7 @@
     if (plazoFactura) plazoFactura.addEventListener("change", function () { mostrarFecha(); guardarDatos(); });
     if (clienteFactura) clienteFactura.addEventListener("input", guardarDatos);
     if (numeroFactura) numeroFactura.addEventListener("input", guardarDatos);
+    if (bodegaFactura) bodegaFactura.addEventListener("change", guardarDatos);
     if (fechaInput) fechaInput.addEventListener("change", guardarDatos);
     const formFacturar = document.getElementById("form-facturar");
     if (formFacturar) {
@@ -384,6 +396,11 @@
         if (!numeroFactura || !numeroFactura.value.trim()) {
           evento.preventDefault();
           if (error) error.textContent = "Escribe el número de factura.";
+          return;
+        }
+        if (!bodegaFactura || !bodegaFactura.value) {
+          evento.preventDefault();
+          if (error) error.textContent = "Elige la bodega.";
           return;
         }
         if (plazoFactura && plazoFactura.value === "fecha" && fechaInput && !fechaInput.value) {

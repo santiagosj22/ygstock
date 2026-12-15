@@ -841,6 +841,7 @@ class CarteraTests(TestCase):
             {
                 "cliente": "Juan Pérez",
                 "factura": "F-100",
+                "bodega": "Monterrey",
                 "plazo": "8",
                 "lineas": json.dumps(
                     [{"codigo": "0001", "nombre": "iPhone 15", "cantidad": 2, "precio": "1140"}]
@@ -850,6 +851,7 @@ class CarteraTests(TestCase):
         cuenta = CuentaCobro.objects.prefetch_related("lineas", "abonos").get()
         self.assertEqual(cuenta.cliente, "Juan Pérez")
         self.assertEqual(cuenta.factura, "F-100")
+        self.assertEqual(cuenta.bodega, "Monterrey")
         self.assertEqual(cuenta.plazo, "8 días")
         self.assertEqual(cuenta.situacion, "vigente")
         self.assertEqual(cuenta.total, Decimal("2280000.00"))
@@ -863,6 +865,7 @@ class CarteraTests(TestCase):
         self.assertContains(listado, f"vence: {cuenta.vence_el:%d/%m/%Y}")
         self.assertContains(listado, "te recuerdo la compra")
         self.assertContains(listado, "Factura: F-100")
+        self.assertContains(listado, "Bodega: Monterrey")
         self.assertContains(listado, "Acuerdo de pago: 8 días")
         self.assertContains(listado, "Estado: Vigente")
         self.assertContains(listado, "2 × iPhone 15")
@@ -881,11 +884,23 @@ class CarteraTests(TestCase):
         self.assertEqual(Abono.objects.count(), 1)
         detalle = self.client.get(f"/cartera/{cuenta.pk}/")
         self.assertContains(detalle, "primer abono")
+        self.assertContains(detalle, "Bodega Monterrey")
         self.assertContains(detalle, "iPhone 15")
         self.assertContains(detalle, "Pagado: $ 1.000")
         self.assertContains(detalle, "Saldo pendiente: $ 1.280")
         vacio = self.client.post("/cartera/guardar/", {"cliente": "", "plazo": "contado", "lineas": "[]"})
         self.assertEqual(vacio.status_code, 302)
+        self.assertEqual(CuentaCobro.objects.count(), 1)
+        sin_bodega = self.client.post(
+            "/cartera/guardar/",
+            {
+                "cliente": "Juan Pérez",
+                "factura": "F-101",
+                "plazo": "contado",
+                "lineas": json.dumps([{"codigo": "1", "nombre": "Equipo", "cantidad": 1, "precio": "10"}]),
+            },
+        )
+        self.assertEqual(sin_bodega.status_code, 302)
         self.assertEqual(CuentaCobro.objects.count(), 1)
 
     def test_un_precio_negativo_queda_en_la_cuenta(self):
@@ -896,6 +911,7 @@ class CarteraTests(TestCase):
             {
                 "cliente": "Salida de stock",
                 "factura": "F-0",
+                "bodega": "Centro",
                 "plazo": "contado",
                 "lineas": json.dumps(
                     [{"codigo": "9", "nombre": "Equipo parado", "cantidad": 1, "precio": "-10"}]
@@ -912,6 +928,10 @@ class CarteraTests(TestCase):
         self.assertContains(pagina, "Guardar entrega")
         self.assertContains(pagina, "Tiempo de pago")
         self.assertContains(pagina, "Factura")
+        self.assertContains(pagina, 'name="bodega"')
+        self.assertContains(pagina, "Monterrey")
+        self.assertContains(pagina, "Almacenamiento")
+        self.assertContains(pagina, "Centro")
         self.assertContains(pagina, 'name="envio"')
         self.assertContains(pagina, 'name="carga" value="3"')
         self.assertContains(pagina, "Volver al inventario")
@@ -923,6 +943,7 @@ class CarteraTests(TestCase):
         datos = {
             "cliente": "Prueba",
             "factura": "99",
+            "bodega": "Almacenamiento",
             "plazo": "contado",
             "envio": "envio-unico",
             "lineas": json.dumps([{"codigo": "1", "nombre": "Equipo", "cantidad": 1, "precio": "10"}]),

@@ -18,7 +18,7 @@
       {% for cuenta in cuentas %}
         <tr>
           <td>{{ cuenta.cliente }}</td>
-          <td data-etiqueta="Factura">{{ cuenta.factura|default:"—" }}</td>
+          <td data-etiqueta="Factura">{{ cuenta.factura|default:"—" }}{% if cuenta.bodega %}<span class="codigo">{{ cuenta.bodega }}</span>{% endif %}</td>
           <td data-etiqueta="Tiempo">{{ cuenta.plazo }}</td>
           <td class="fechas-cuenta">
             <span>factura: {{ cuenta.creada_en|date:"d/m/Y" }}</span>

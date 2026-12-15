@@ -8,7 +8,7 @@
     <div>
       <p class="kicker"><span class="estado-cobro estado-{{ cuenta.situacion }}">{{ cuenta.estado }}</span> · vence {{ cuenta.vence_el|date:"d/m/Y" }}</p>
       <h1>{{ cuenta.cliente }}</h1>
-      <p class="resumen">Factura {{ cuenta.factura|default:"—" }}. {{ cuenta.plazo }}. Entregado el {{ cuenta.creada_en|date:"d/m/Y H:i" }}. Esto no es una factura legal: es la constancia de lo entregado y de lo que va pagando.</p>
+      <p class="resumen">Factura {{ cuenta.factura|default:"—" }}.{% if cuenta.bodega %} Bodega {{ cuenta.bodega }}.{% endif %} {{ cuenta.plazo }}. Entregado el {{ cuenta.creada_en|date:"d/m/Y H:i" }}. Esto no es una factura legal: es la constancia de lo entregado y de lo que va pagando.</p>
     </div>
     <div class="acciones-cuenta">
       <button class="boton abrir-recordatorio" type="button">Mensaje</button>

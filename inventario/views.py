@@ -635,6 +635,7 @@ PLAZOS = {
     "15": (15, "15 días"),
     "30": (30, "30 días"),
 }
+BODEGAS = ("Monterrey", "Almacenamiento", "Centro")
 
 
 def facturar(request):
@@ -642,7 +643,7 @@ def facturar(request):
     return render(
         request,
         "inventario/facturar.html",
-        {"carga": crudo if crudo.isdigit() else "", "envio": uuid.uuid4().hex},
+        {"carga": crudo if crudo.isdigit() else "", "envio": uuid.uuid4().hex, "bodegas": BODEGAS},
     )
 
 
@@ -706,6 +707,7 @@ def cuenta(request, pk):
 def guardar_cuenta(request):
     cliente = (request.POST.get("cliente") or "").strip()
     factura = (request.POST.get("factura") or "").strip()
+    bodega = (request.POST.get("bodega") or "").strip()
     plazo = request.POST.get("plazo") or ""
     envio = (request.POST.get("envio") or "").strip()[:64]
     if not cliente:
@@ -713,6 +715,9 @@ def guardar_cuenta(request):
         return _redirect_facturar(request)
     if not factura:
         messages.error(request, "Escribe el número de factura.")
+        return _redirect_facturar(request)
+    if bodega not in BODEGAS:
+        messages.error(request, "Elige la bodega.")
         return _redirect_facturar(request)
     if envio:
         previa = CuentaCobro.objects.filter(envio=envio).first()
@@ -759,6 +764,7 @@ def guardar_cuenta(request):
             registro = CuentaCobro.objects.create(
                 cliente=cliente[:160],
                 factura=factura[:40],
+                bodega=bodega,
                 plazo=plazo_texto,
                 vence_el=vence,
                 envio=envio or None,

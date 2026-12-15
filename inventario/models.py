@@ -171,6 +171,7 @@ class CuentaCobro(models.Model):
 
     cliente = models.CharField(max_length=160)
     factura = models.CharField(max_length=40, blank=True)
+    bodega = models.CharField(max_length=40, blank=True)
     plazo = models.CharField(max_length=40)
     vence_el = models.DateField()
     creada_en = models.DateTimeField(auto_now_add=True)
@@ -243,6 +244,7 @@ class CuentaCobro(models.Model):
             f"Hola {self.cliente}, te recuerdo la compra.\n"
             f"\n"
             f"Factura: {self.factura or '—'}\n"
+            f"{f'Bodega: {self.bodega}{chr(10)}' if self.bodega else ''}"
             f"Fecha: {fecha}\n"
             f"Vence: {self.vence_el:%d/%m/%Y}\n"
             f"Acuerdo de pago: {self.plazo}\n"
