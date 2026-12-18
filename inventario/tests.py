@@ -334,6 +334,7 @@ class CargaTests(TestCase):
         self.assertContains(respuesta, 'data-copiar="0001"')
         self.assertContains(respuesta, 'data-ram="6 GB"')
         self.assertContains(respuesta, 'data-clase="Exhibición"')
+        self.assertContains(respuesta, 'data-bodegas="Centro"')
         self.assertContains(respuesta, "inventario/mensaje.js")
         self.assertContains(respuesta, "Agrupar por referencia")
         self.assertContains(respuesta, "Agrupar por clase")

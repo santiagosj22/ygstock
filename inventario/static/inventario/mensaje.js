@@ -121,6 +121,21 @@
     return circuloDe(nombre) + " " + nombre;
   }
 
+  var ICONO_BODEGA = [
+    ["MONTERREY", "🛒"],
+    ["ALMACENAMIENTO", "🍎"],
+    ["CENTRO", "🪙"]
+  ];
+
+  function iconosBodega(texto) {
+    var base = sinTildes(texto).toUpperCase();
+    var iconos = [];
+    ICONO_BODEGA.forEach(function (par) {
+      if (base.indexOf(par[0]) !== -1 && iconos.indexOf(par[1]) === -1) iconos.push(par[1]);
+    });
+    return iconos.join("");
+  }
+
   function precioDe(item) {
     var numero = String(item.precio || "").replace(/[^\d.]/g, "").replace(/^\.+/, "");
     return numero ? "*$ " + numero + "*" : "";
@@ -229,6 +244,7 @@
         nombre: nombreLista(item),
         clase: claseCorta(item.clase),
         claseOriginal: item.clase || "",
+        bodegas: iconosBodega(item.bodegas),
         precio: milesDe(item),
         precioNum: parseInt(milesDe(item), 10) || 0
       };
@@ -242,7 +258,7 @@
     var vistas = [];
     var ya = {};
     filas.forEach(function (fila) {
-      var linea = [fila.nombre, fila.clase, fila.precio].filter(Boolean).join(" ");
+      var linea = [fila.nombre, fila.clase, fila.precio, fila.bodegas].filter(Boolean).join(" ");
       if (ya[linea]) return;
       ya[linea] = true;
       vistas.push(linea);
@@ -269,7 +285,8 @@
         precio: precioDe(item),
         precioNum: parseInt(String(item.precio || "").replace(/\D/g, ""), 10) || 0,
         clase: item.clase || "",
-        color: String(item.color || "").trim().toLocaleUpperCase("es")
+        color: String(item.color || "").trim().toLocaleUpperCase("es"),
+        bodegas: String(item.bodegas || "")
       };
     });
     if (!filas.length) return "";
@@ -288,6 +305,7 @@
         grupo.precios.set(fila.precio, colores);
       }
       if (fila.color && colores.indexOf(fila.color) === -1) colores.push(fila.color);
+      if (fila.bodegas) grupo.bodegas = [grupo.bodegas, fila.bodegas].filter(Boolean).join("|");
       if (fila.precioNum > grupo.precioNum) grupo.precioNum = fila.precioNum;
     });
 
@@ -345,6 +363,8 @@
       var unaTarifa = tarifas.length === 1;
       var linea = "• " + (detalle || grupo.modelo);
       if (unaTarifa && tarifas[0][1].length === 1) linea += " – " + colorDe(tarifas[0][1][0]);
+      var marcaBodega = iconosBodega(grupo.bodegas);
+      if (marcaBodega) linea += " " + marcaBodega;
       cuerpo.push(linea);
       if (unaTarifa) {
         if (tarifas[0][0]) cuerpo.push("💰 " + tarifas[0][0]);

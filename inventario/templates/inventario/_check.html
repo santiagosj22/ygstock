@@ -11,6 +11,7 @@
     data-almacenamiento="{{ item.almacenamiento }}"
     data-sim="{{ item.tipo_sim }}"
     data-clase="{{ item.clase }}"
+    data-bodegas="{% for sede in item.bodegas %}{{ sede.etiqueta }}{% if not forloop.last %}|{% endif %}{% endfor %}"
     data-precio="{{ item.difusion|peso }}"
     data-miles="{{ item.difusion|miles }}"
     data-existencia="{{ item.existencia|cantidad }}"
