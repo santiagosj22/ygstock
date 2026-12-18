@@ -9,6 +9,7 @@
       <p class="kicker"><span class="estado-cobro estado-{{ cuenta.situacion }}">{{ cuenta.estado }}</span> · vence {{ cuenta.vence_el|date:"d/m/Y" }}</p>
       <h1>{{ cuenta.cliente }}</h1>
       <p class="resumen">Factura {{ cuenta.factura|default:"—" }}.{% if cuenta.bodega %} Bodega {{ cuenta.bodega }}.{% endif %} {{ cuenta.plazo }}. Entregado el {{ cuenta.creada_en|date:"d/m/Y H:i" }}. Esto no es una factura legal: es la constancia de lo entregado y de lo que va pagando.</p>
+      {% if cuenta.observaciones %}<p class="resumen">Observaciones: {{ cuenta.observaciones }}</p>{% endif %}
     </div>
     <div class="acciones-cuenta">
       <button class="boton abrir-recordatorio" type="button">Mensaje</button>
@@ -20,18 +21,21 @@
   <section class="stats">
     <div class="stat"><span>Total</span><strong>{{ cuenta.total|peso }}</strong></div>
     <div class="stat"><span>Pagado</span><strong>{{ cuenta.pagado|peso }}</strong></div>
+    <div class="stat"><span>Devolución</span><strong>{{ cuenta.devolucion|peso }}</strong></div>
     <div class="stat"><span>Saldo</span><strong>{{ cuenta.saldo|peso }}</strong></div>
   </section>
 
   <h2 class="seccion-cartera">Entregado</h2>
   <div class="tabla-wrap">
-    <table class="tabla">
+    <table class="tabla tabla-cuenta">
       <thead>
         <tr>
           <th>Equipo</th>
           <th class="num">Cantidad</th>
           <th class="num">Precio</th>
           <th class="num">Subtotal</th>
+          <th>Estado</th>
+          <th></th>
         </tr>
       </thead>
       <tbody>
@@ -41,9 +45,16 @@
               {{ linea.nombre }}
               {% if linea.codigo %}<span class="codigo">{{ linea.codigo }}</span>{% endif %}
             </td>
-            <td class="num">{{ linea.cantidad }}</td>
-            <td class="num">{{ linea.precio|peso }}</td>
-            <td class="num">{{ linea.subtotal|peso }}</td>
+            <td class="num monto" data-etiqueta="Cantidad">{{ linea.cantidad }}</td>
+            <td class="num monto" data-etiqueta="Precio">{{ linea.precio|peso }}</td>
+            <td class="num monto" data-etiqueta="Subtotal">{{ linea.subtotal|peso }}</td>
+            <td data-etiqueta="Estado"><span class="estado-cobro estado-{{ linea.estado }}">{{ linea.get_estado_display }}</span></td>
+            <td class="accion-linea">
+              <form method="post" action="{% url 'inventario:estado_linea' cuenta.pk linea.pk %}">
+                {% csrf_token %}
+                <button class="boton boton-secundario" type="submit">{% if linea.estado == "devolucion" %}Enviado{% else %}Devolución{% endif %}</button>
+              </form>
+            </td>
           </tr>
         {% endfor %}
       </tbody>

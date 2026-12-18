@@ -635,7 +635,7 @@ PLAZOS = {
     "15": (15, "15 días"),
     "30": (30, "30 días"),
 }
-BODEGAS = ("Monterrey", "Almacenamiento", "Centro")
+BODEGAS = ("Monterrey", "Almacenamiento", "Centro", "Mayorista")
 
 
 def facturar(request):
@@ -708,6 +708,7 @@ def guardar_cuenta(request):
     cliente = (request.POST.get("cliente") or "").strip()
     factura = (request.POST.get("factura") or "").strip()
     bodega = (request.POST.get("bodega") or "").strip()
+    observaciones = (request.POST.get("observaciones") or "").strip()[:1000]
     plazo = request.POST.get("plazo") or ""
     envio = (request.POST.get("envio") or "").strip()[:64]
     if not cliente:
@@ -765,6 +766,7 @@ def guardar_cuenta(request):
                 cliente=cliente[:160],
                 factura=factura[:40],
                 bodega=bodega,
+                observaciones=observaciones,
                 plazo=plazo_texto,
                 vence_el=vence,
                 envio=envio or None,
@@ -806,6 +808,21 @@ def abonar(request, pk):
         fecha=fecha,
     )
     messages.success(request, "Abono registrado.")
+    return redirect("inventario:cuenta", pk=pk)
+
+
+@require_POST
+def estado_linea(request, pk, linea_pk):
+    registro = get_object_or_404(CuentaCobro, pk=pk)
+    linea = get_object_or_404(registro.lineas, pk=linea_pk)
+    if linea.estado == "devolucion":
+        linea.estado = "enviado"
+        aviso = f"{linea.nombre} volvió a enviado."
+    else:
+        linea.estado = "devolucion"
+        aviso = f"{linea.nombre} quedó como devolución."
+    linea.save(update_fields=["estado"])
+    messages.success(request, aviso)
     return redirect("inventario:cuenta", pk=pk)
 
 

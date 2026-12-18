@@ -61,6 +61,9 @@
         <label class="campo" id="facturar-fecha-campo" hidden>Fecha de pago
           <input type="date" name="fecha" id="facturar-fecha">
         </label>
+        <label class="campo">Observaciones
+          <textarea name="observaciones" id="facturar-observaciones" maxlength="1000" rows="3" placeholder="Opcional"></textarea>
+        </label>
         <button class="boton boton-secundario solo-paso" id="facturar-atras" type="button">Atrás</button>
         <button class="boton" id="facturar-guardar" type="submit" disabled>Guardar entrega</button>
       </form>
@@ -343,6 +346,7 @@
     const clienteFactura = document.getElementById("facturar-cliente");
     const numeroFactura = document.getElementById("facturar-factura");
     const bodegaFactura = document.getElementById("facturar-bodega");
+    const observacionesFactura = document.getElementById("facturar-observaciones");
     const fechaInput = document.getElementById("facturar-fecha");
     let enviandoFactura = false;
     function mostrarFecha() {
@@ -355,6 +359,7 @@
         cliente: clienteFactura ? clienteFactura.value : "",
         factura: numeroFactura ? numeroFactura.value : "",
         bodega: bodegaFactura ? bodegaFactura.value : "",
+        observaciones: observacionesFactura ? observacionesFactura.value : "",
         plazo: plazoFactura ? plazoFactura.value : "30",
         fecha: fechaInput ? fechaInput.value : ""
       }));
@@ -365,6 +370,7 @@
       if (clienteFactura && datos.cliente) clienteFactura.value = datos.cliente;
       if (numeroFactura && datos.factura) numeroFactura.value = datos.factura;
       if (bodegaFactura && datos.bodega) bodegaFactura.value = datos.bodega;
+      if (observacionesFactura && datos.observaciones) observacionesFactura.value = datos.observaciones;
       if (plazoFactura && datos.plazo) plazoFactura.value = datos.plazo;
       if (fechaInput && datos.fecha) fechaInput.value = datos.fecha;
       mostrarFecha();
@@ -373,6 +379,7 @@
     if (clienteFactura) clienteFactura.addEventListener("input", guardarDatos);
     if (numeroFactura) numeroFactura.addEventListener("input", guardarDatos);
     if (bodegaFactura) bodegaFactura.addEventListener("change", guardarDatos);
+    if (observacionesFactura) observacionesFactura.addEventListener("input", guardarDatos);
     if (fechaInput) fechaInput.addEventListener("change", guardarDatos);
     const formFacturar = document.getElementById("form-facturar");
     if (formFacturar) {

@@ -172,6 +172,7 @@ class CuentaCobro(models.Model):
     cliente = models.CharField(max_length=160)
     factura = models.CharField(max_length=40, blank=True)
     bodega = models.CharField(max_length=40, blank=True)
+    observaciones = models.TextField(blank=True)
     plazo = models.CharField(max_length=40)
     vence_el = models.DateField()
     creada_en = models.DateTimeField(auto_now_add=True)
@@ -195,8 +196,15 @@ class CuentaCobro(models.Model):
         return sum((abono.valor for abono in self.abonos.all()), Decimal("0"))
 
     @property
+    def devolucion(self):
+        return sum(
+            (linea.subtotal for linea in self.lineas.all() if linea.estado == "devolucion"),
+            Decimal("0"),
+        ).quantize(Decimal("0.01"))
+
+    @property
     def saldo(self):
-        return (self.total - self.pagado).quantize(Decimal("0.01"))
+        return (self.total - self.pagado - self.devolucion).quantize(Decimal("0.01"))
 
     @property
     def situacion(self):
@@ -230,6 +238,7 @@ class CuentaCobro(models.Model):
         fecha = timezone.localtime(self.creada_en).strftime("%d/%m/%Y")
         equipos = [
             f"• {linea.cantidad} × {linea.nombre} — {peso(linea.precio)} — {peso(linea.subtotal)}"
+            + (" — devolución" if linea.estado == "devolucion" else "")
             for linea in self.lineas.all()
         ]
         abonos = sorted(self.abonos.all(), key=lambda abono: (abono.fecha, abono.pk))
@@ -249,6 +258,7 @@ class CuentaCobro(models.Model):
             f"Vence: {self.vence_el:%d/%m/%Y}\n"
             f"Acuerdo de pago: {self.plazo}\n"
             f"Estado: {self.estado}\n"
+            f"{f'Observaciones: {self.observaciones}{chr(10)}' if self.observaciones else ''}"
             f"\n"
             f"Equipos:\n"
             f"{chr(10).join(equipos) if equipos else '• Sin equipos'}\n"
@@ -257,17 +267,24 @@ class CuentaCobro(models.Model):
             f"\n"
             f"Abonos:\n"
             f"{reporte}\n"
+            f"{f'Devolución: {peso(self.devolucion)}{chr(10)}' if self.devolucion else ''}"
             f"Pagado: {peso(self.pagado)}\n"
             f"Saldo pendiente: {peso(self.saldo)}"
         )
 
 
 class LineaCobro(models.Model):
+    ESTADOS = (
+        ("enviado", "Enviado"),
+        ("devolucion", "Devolución"),
+    )
+
     cuenta = models.ForeignKey(CuentaCobro, on_delete=models.CASCADE, related_name="lineas")
     codigo = models.CharField(max_length=64, blank=True)
     nombre = models.CharField(max_length=500)
     cantidad = models.PositiveIntegerField()
     precio = models.DecimalField(max_digits=14, decimal_places=2)
+    estado = models.CharField(max_length=20, choices=ESTADOS, default="enviado")
 
     class Meta:
         ordering = ["id"]

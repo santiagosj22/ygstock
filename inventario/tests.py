@@ -841,7 +841,8 @@ class CarteraTests(TestCase):
             {
                 "cliente": "Juan Pérez",
                 "factura": "F-100",
-                "bodega": "Monterrey",
+                "bodega": "Mayorista",
+                "observaciones": "Entregar en la tarde",
                 "plazo": "8",
                 "lineas": json.dumps(
                     [{"codigo": "0001", "nombre": "iPhone 15", "cantidad": 2, "precio": "1140"}]
@@ -851,7 +852,8 @@ class CarteraTests(TestCase):
         cuenta = CuentaCobro.objects.prefetch_related("lineas", "abonos").get()
         self.assertEqual(cuenta.cliente, "Juan Pérez")
         self.assertEqual(cuenta.factura, "F-100")
-        self.assertEqual(cuenta.bodega, "Monterrey")
+        self.assertEqual(cuenta.bodega, "Mayorista")
+        self.assertEqual(cuenta.observaciones, "Entregar en la tarde")
         self.assertEqual(cuenta.plazo, "8 días")
         self.assertEqual(cuenta.situacion, "vigente")
         self.assertEqual(cuenta.total, Decimal("2280000.00"))
@@ -865,7 +867,8 @@ class CarteraTests(TestCase):
         self.assertContains(listado, f"vence: {cuenta.vence_el:%d/%m/%Y}")
         self.assertContains(listado, "te recuerdo la compra")
         self.assertContains(listado, "Factura: F-100")
-        self.assertContains(listado, "Bodega: Monterrey")
+        self.assertContains(listado, "Bodega: Mayorista")
+        self.assertContains(listado, "Observaciones: Entregar en la tarde")
         self.assertContains(listado, "Acuerdo de pago: 8 días")
         self.assertContains(listado, "Estado: Vigente")
         self.assertContains(listado, "2 × iPhone 15")
@@ -884,7 +887,8 @@ class CarteraTests(TestCase):
         self.assertEqual(Abono.objects.count(), 1)
         detalle = self.client.get(f"/cartera/{cuenta.pk}/")
         self.assertContains(detalle, "primer abono")
-        self.assertContains(detalle, "Bodega Monterrey")
+        self.assertContains(detalle, "Bodega Mayorista")
+        self.assertContains(detalle, "Observaciones: Entregar en la tarde")
         self.assertContains(detalle, "iPhone 15")
         self.assertContains(detalle, "Pagado: $ 1.000")
         self.assertContains(detalle, "Saldo pendiente: $ 1.280")
@@ -923,6 +927,53 @@ class CarteraTests(TestCase):
         self.assertEqual(cuenta.saldo, Decimal("-10000.00"))
         self.assertEqual(cuenta.estado, "Pagada")
 
+    def test_la_devolucion_resta_el_saldo_y_se_puede_deshacer(self):
+        import json
+
+        self.client.post(
+            "/cartera/guardar/",
+            {
+                "cliente": "Ana",
+                "factura": "DEV-1",
+                "bodega": "Monterrey",
+                "plazo": "contado",
+                "lineas": json.dumps(
+                    [
+                        {"codigo": "1", "nombre": "iPhone enviado", "cantidad": 1, "precio": "1000"},
+                        {"codigo": "2", "nombre": "iPhone devuelto", "cantidad": 1, "precio": "500"},
+                    ]
+                ),
+            },
+        )
+        cuenta = CuentaCobro.objects.prefetch_related("lineas", "abonos").get()
+        self.assertEqual(cuenta.total, Decimal("1500000.00"))
+        self.assertEqual(cuenta.devolucion, Decimal("0.00"))
+        self.assertEqual(cuenta.saldo, Decimal("1500000.00"))
+        devuelta = cuenta.lineas.get(nombre="iPhone devuelto")
+        self.assertEqual(devuelta.estado, "enviado")
+        detalle = self.client.get(f"/cartera/{cuenta.pk}/")
+        self.assertContains(detalle, "estado-enviado")
+        self.assertContains(detalle, ">Devolución<")
+        marcada = self.client.post(f"/cartera/{cuenta.pk}/lineas/{devuelta.pk}/estado/")
+        self.assertRedirects(marcada, f"/cartera/{cuenta.pk}/")
+        cuenta = CuentaCobro.objects.prefetch_related("lineas", "abonos").get()
+        self.assertEqual(cuenta.lineas.get(nombre="iPhone devuelto").estado, "devolucion")
+        self.assertEqual(cuenta.devolucion, Decimal("500000.00"))
+        self.assertEqual(cuenta.saldo, Decimal("1000000.00"))
+        detalle = self.client.get(f"/cartera/{cuenta.pk}/")
+        self.assertContains(detalle, "estado-devolucion")
+        self.assertContains(detalle, "$ 1.500")
+        self.assertContains(detalle, "$ 500")
+        self.assertContains(detalle, "$ 1.000")
+        self.assertContains(detalle, "Devolución: $ 500")
+        self.assertContains(detalle, "iPhone devuelto — $ 500 — $ 500 — devolución")
+        self.client.post(f"/cartera/{cuenta.pk}/abonar/", {"valor": "2000"})
+        self.assertEqual(Abono.objects.count(), 0)
+        self.client.post(f"/cartera/{cuenta.pk}/lineas/{devuelta.pk}/estado/")
+        cuenta = CuentaCobro.objects.prefetch_related("lineas").get()
+        self.assertEqual(cuenta.lineas.get(pk=devuelta.pk).estado, "enviado")
+        self.assertEqual(cuenta.saldo, Decimal("1500000.00"))
+
     def test_facturar_abre_una_pantalla(self):
         pagina = self.client.get("/facturar/?carga=3")
         self.assertContains(pagina, "Guardar entrega")
@@ -932,6 +983,8 @@ class CarteraTests(TestCase):
         self.assertContains(pagina, "Monterrey")
         self.assertContains(pagina, "Almacenamiento")
         self.assertContains(pagina, "Centro")
+        self.assertContains(pagina, "Mayorista")
+        self.assertContains(pagina, 'name="observaciones"')
         self.assertContains(pagina, 'name="envio"')
         self.assertContains(pagina, 'name="carga" value="3"')
         self.assertContains(pagina, "Volver al inventario")

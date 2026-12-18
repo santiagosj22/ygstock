@@ -29,4 +29,5 @@ urlpatterns = [
     path("cartera/guardar/", views.guardar_cuenta, name="guardar_cuenta"),
     path("cartera/<int:pk>/", views.cuenta, name="cuenta"),
     path("cartera/<int:pk>/abonar/", views.abonar, name="abonar"),
+    path("cartera/<int:pk>/lineas/<int:linea_pk>/estado/", views.estado_linea, name="estado_linea"),
 ]

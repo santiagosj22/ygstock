@@ -54,9 +54,7 @@
   }
 
   function capacidadDe(item) {
-    var ram = String(item.ram || "").match(/(\d+)/);
     var memoria = String(item.almacenamiento || "").match(/(\d+)\s*(GB|TB)/i);
-    if (ram && memoria) return ram[1] + "+" + memoria[1] + memoria[2].toUpperCase();
     if (memoria) return memoria[1] + memoria[2].toUpperCase();
     return "";
   }
@@ -73,6 +71,54 @@
     if (!sim) return "";
     if (sim.indexOf("E-SIM") !== -1 || sim.indexOf("ESIM") !== -1) return "E-SIM";
     return "SIM FÍSICA";
+  }
+
+  var CIRCULOS = {
+    "negro": "⚫",
+    "blanco": "⚪",
+    "azul": "🔵",
+    "rojo": "🔴",
+    "rosa": "🟣",
+    "verde": "🟢",
+    "morado": "🟣",
+    "lila": "🟣",
+    "gris": "⚪",
+    "plata": "⚪",
+    "dorado": "🟡",
+    "naranja": "🟠",
+    "amarillo": "🟡",
+    "transparente": "⚪",
+    "natural": "🟡",
+    "bronce": "🟤",
+    "vinotinto": "🔴",
+    "grafito": "⚫",
+    "beige": "🟡",
+    "tornasol": "🔵",
+    "neon": "🟢",
+    "fucsia": "🟣",
+    "cafe": "🟤",
+    "coral": "🟠"
+  };
+
+  function circuloDe(color) {
+    var clave = sinTildes(color).toLowerCase();
+    if (CIRCULOS[clave]) return CIRCULOS[clave];
+    var familia = [
+      ["negro", "⚫"], ["grafito", "⚫"], ["blanco", "⚪"], ["plata", "⚪"], ["gris", "⚪"],
+      ["azul", "🔵"], ["rojo", "🔴"], ["vino", "🔴"], ["verde", "🟢"], ["neon", "🟢"],
+      ["morado", "🟣"], ["lila", "🟣"], ["rosa", "🟣"], ["fucsia", "🟣"],
+      ["naranja", "🟠"], ["coral", "🟠"], ["amarillo", "🟡"], ["dorado", "🟡"],
+      ["beige", "🟡"], ["desert", "🟡"], ["natural", "🟡"], ["cafe", "🟤"], ["bronce", "🟤"]
+    ];
+    for (var i = 0; i < familia.length; i += 1) {
+      if (clave.indexOf(familia[i][0]) !== -1) return familia[i][1];
+    }
+    return "⚫";
+  }
+
+  function colorDe(nombre) {
+    if (!nombre) return "";
+    return circuloDe(nombre) + " " + nombre;
   }
 
   function precioDe(item) {
@@ -131,7 +177,7 @@
   }
 
   function compararBase(a, b) {
-    return ordenSerieVista(a) - ordenSerieVista(b) || a.ordenModelo - b.ordenModelo || a.modelo.localeCompare(b.modelo, "es") || a.almacen - b.almacen || a.ramNum - b.ramNum || ordenSim(a.sim) - ordenSim(b.sim) || b.precioNum - a.precioNum;
+    return ordenSerieVista(a) - ordenSerieVista(b) || a.ordenModelo - b.ordenModelo || a.modelo.localeCompare(b.modelo, "es") || a.almacen - b.almacen || ordenSim(a.sim) - ordenSim(b.sim) || b.precioNum - a.precioNum;
   }
 
   function envolverMensaje(cuerpo, clases, partes) {
@@ -209,7 +255,6 @@
     if (modo === "lista") return mensajeLista(items, partes);
     var filas = (items || []).map(function (item) {
       var modelo = clasificar(fuenteDe(item));
-      var ram = String(item.ram || "").match(/(\d+)/);
       return {
         serie: modelo.serie,
         tituloSerie: modelo.tituloSerie,
@@ -220,7 +265,6 @@
         emojiModelo: modelo.emojiModelo,
         capacidad: capacidadDe(item),
         almacen: pesoMemoria(item),
-        ramNum: ram ? parseInt(ram[1], 10) : 0,
         sim: simDe(item),
         precio: precioDe(item),
         precioNum: parseInt(String(item.precio || "").replace(/\D/g, ""), 10) || 0,
@@ -256,7 +300,7 @@
     var porClase = modo === "clase";
     lista.sort(function (a, b) {
       if (porClase) return ordenClase(a.clase) - ordenClase(b.clase) || compararBase(a, b);
-      return ordenSerieVista(a) - ordenSerieVista(b) || a.ordenModelo - b.ordenModelo || a.modelo.localeCompare(b.modelo, "es") || ordenClase(a.clase) - ordenClase(b.clase) || a.almacen - b.almacen || a.ramNum - b.ramNum || ordenSim(a.sim) - ordenSim(b.sim) || b.precioNum - a.precioNum;
+      return ordenSerieVista(a) - ordenSerieVista(b) || a.ordenModelo - b.ordenModelo || a.modelo.localeCompare(b.modelo, "es") || ordenClase(a.clase) - ordenClase(b.clase) || a.almacen - b.almacen || ordenSim(a.sim) - ordenSim(b.sim) || b.precioNum - a.precioNum;
     });
 
     var clases = filas.map(function (fila) { return fila.clase; }).filter(Boolean);
@@ -284,15 +328,13 @@
         cuerpo.push("━━━━━━━━━━━━━━━━━━");
         cuerpo.push("");
       }
-      if (grupo.modelo !== estado.modelo) {
+      if (grupo.modelo !== estado.modelo || (!porClase && grupo.clase !== estado.clase)) {
         if (estado.modelo) cuerpo.push("");
         estado.modelo = grupo.modelo;
-        estado.clase = "";
-        cuerpo.push(grupo.emojiModelo + " " + grupo.modelo);
-      }
-      if (!porClase && grupo.clase !== estado.clase) {
         estado.clase = grupo.clase;
-        cuerpo.push(grupo.clase || "Sin clase");
+        var tituloModelo = grupo.emojiModelo + " " + grupo.modelo;
+        if (!porClase && grupo.clase) tituloModelo += " " + grupo.clase;
+        cuerpo.push(tituloModelo);
       }
       var detalle = [grupo.capacidad, grupo.sim].filter(Boolean).join(" ");
       var tarifas = Array.from(grupo.precios.entries()).sort(function (a, b) {
@@ -302,14 +344,14 @@
       });
       var unaTarifa = tarifas.length === 1;
       var linea = "• " + (detalle || grupo.modelo);
-      if (unaTarifa && tarifas[0][1].length === 1) linea += " – " + tarifas[0][1][0];
+      if (unaTarifa && tarifas[0][1].length === 1) linea += " – " + colorDe(tarifas[0][1][0]);
       cuerpo.push(linea);
       if (unaTarifa) {
         if (tarifas[0][0]) cuerpo.push("💰 " + tarifas[0][0]);
-        if (tarifas[0][1].length > 1) cuerpo.push("🎨 Disponible en estos colores: " + tarifas[0][1].join(", "));
+        if (tarifas[0][1].length > 1) cuerpo.push("🎨 Disponible en estos colores: " + tarifas[0][1].map(colorDe).join(", "));
       } else {
         tarifas.forEach(function (tarifa) {
-          cuerpo.push(tarifa[1].join(", ") + " 💰 " + tarifa[0]);
+          cuerpo.push(tarifa[1].map(colorDe).join(", ") + " 💰 " + tarifa[0]);
         });
       }
       cuerpo.push("");

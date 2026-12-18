@@ -667,6 +667,11 @@ nav a.activo:not(.boton) { background: #efeae2; }
 .estado-alerta { color: #a16207; background: #fef3c7; }
 .estado-vigente { color: #166534; background: #e5f3ea; }
 .estado-pagada { color: #57534e; background: #eceae6; }
+.estado-enviado { color: #166534; background: #e5f3ea; }
+.estado-devolucion { color: #991b1b; background: #fee2e2; }
+
+.accion-linea form { margin: 0; }
+.accion-linea .boton { min-height: 36px; padding: 0.3rem 0.7rem; }
 
 .dataTables_wrapper .dataTables_filter,
 .dataTables_wrapper .dataTables_length { margin: 0.55rem 0.7rem; }
@@ -1521,6 +1526,55 @@ button.suiche:focus-visible { outline: 2px solid var(--tinta); outline-offset: 2
     gap: 0.3rem;
   }
   .tabla-cartera .acciones-cuenta .boton { flex: 1 1 0; }
+  .tabla-cuenta,
+  .tabla-cuenta tbody { display: block; width: 100%; min-width: 0; }
+  .tabla-cuenta thead { display: none; }
+  .tabla-cuenta tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.45rem 0.6rem;
+    align-items: center;
+    margin: 0 0 0.8rem;
+    padding: 1rem;
+    background: var(--papel);
+    border: 1px solid var(--linea);
+    border-radius: 1rem;
+  }
+  .tabla-cuenta td {
+    display: block;
+    width: auto;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+  .tabla-cuenta td:nth-child(1) { grid-column: 1; font-weight: 600; }
+  .tabla-cuenta td:nth-child(5) { grid-column: 2; grid-row: 1; justify-self: end; }
+  .tabla-cuenta td:nth-child(2),
+  .tabla-cuenta td:nth-child(3),
+  .tabla-cuenta td:nth-child(4),
+  .tabla-cuenta td:nth-child(6) { grid-column: 1 / -1; }
+  .tabla-cuenta td.monto {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.3rem;
+  }
+  .tabla-cuenta td.monto::before,
+  .tabla-cuenta td[data-etiqueta="Estado"]::before {
+    content: attr(data-etiqueta);
+    color: var(--suave);
+    font-size: 0.75rem;
+    font-weight: 400;
+  }
+  .tabla-cuenta td[data-etiqueta="Estado"]::before { display: none; }
+  .tabla-cuenta .accion-linea .boton { width: 100%; }
+  .tabla-wrap:has(.tabla-cuenta) {
+    overflow: visible;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+  }
 }
 
 @media (max-width: 520px) {
