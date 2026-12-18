@@ -301,20 +301,17 @@
       }
       var colores = grupo.precios.get(fila.precio);
       if (!colores) {
-        colores = [];
+        colores = new Map();
         grupo.precios.set(fila.precio, colores);
       }
-      if (fila.color && colores.indexOf(fila.color) === -1) colores.push(fila.color);
-      if (fila.bodegas) grupo.bodegas = [grupo.bodegas, fila.bodegas].filter(Boolean).join("|");
+      var claveColor = fila.color || "";
+      var bodegasColor = colores.get(claveColor) || "";
+      if (fila.bodegas) bodegasColor = [bodegasColor, fila.bodegas].filter(Boolean).join("|");
+      colores.set(claveColor, bodegasColor);
       if (fila.precioNum > grupo.precioNum) grupo.precioNum = fila.precioNum;
     });
 
     var lista = Array.from(grupos.values());
-    lista.forEach(function (grupo) {
-      grupo.precios.forEach(function (colores) {
-        colores.sort(function (a, b) { return a.localeCompare(b, "es"); });
-      });
-    });
     var porClase = modo === "clase";
     lista.sort(function (a, b) {
       if (porClase) return ordenClase(a.clase) - ordenClase(b.clase) || compararBase(a, b);
@@ -355,25 +352,25 @@
         cuerpo.push(tituloModelo);
       }
       var detalle = [grupo.capacidad, grupo.sim].filter(Boolean).join(" ");
+      cuerpo.push("• " + (detalle || grupo.modelo));
       var tarifas = Array.from(grupo.precios.entries()).sort(function (a, b) {
         var izquierda = parseInt(String(a[0]).replace(/\D/g, ""), 10) || 0;
         var derecha = parseInt(String(b[0]).replace(/\D/g, ""), 10) || 0;
         return derecha - izquierda;
       });
-      var unaTarifa = tarifas.length === 1;
-      var linea = "• " + (detalle || grupo.modelo);
-      if (unaTarifa && tarifas[0][1].length === 1) linea += " – " + colorDe(tarifas[0][1][0]);
-      var marcaBodega = iconosBodega(grupo.bodegas);
-      if (marcaBodega) linea += " " + marcaBodega;
-      cuerpo.push(linea);
-      if (unaTarifa) {
-        if (tarifas[0][0]) cuerpo.push("💰 " + tarifas[0][0]);
-        if (tarifas[0][1].length > 1) cuerpo.push("🎨 Disponible en estos colores: " + tarifas[0][1].map(colorDe).join(", "));
-      } else {
-        tarifas.forEach(function (tarifa) {
-          cuerpo.push(tarifa[1].map(colorDe).join(", ") + " 💰 " + tarifa[0]);
+      tarifas.forEach(function (tarifa) {
+        var colores = Array.from(tarifa[1].entries()).sort(function (a, b) {
+          return a[0].localeCompare(b[0], "es");
         });
-      }
+        colores.forEach(function (color) {
+          var partes = [];
+          if (color[0]) partes.push(colorDe(color[0]));
+          if (tarifa[0]) partes.push("💰 " + tarifa[0]);
+          var marca = iconosBodega(color[1]);
+          if (marca) partes.push(marca);
+          if (partes.length) cuerpo.push(partes.join(" "));
+        });
+      });
       cuerpo.push("");
     });
 
